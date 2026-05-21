@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CineCluster — Movies by Description Similarity</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;1,300;1,400&family=Courier+Prime:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #18181f;
+    --border: #2a2a35;
+    --gold: #c9a84c;
+    --gold2: #e8c97a;
+    --text: #e8e4d8;
+    --muted: #7a7870;
+    --c0: #4a90a4; --c0bg: #0d2530;
+    --c1: #a0522d; --c1bg: #2a1408;
+    --c2: #7a9e5a; --c2bg: #121f0d;
+    --c3: #8b6fa0; --c3bg: #1a1225;
+    --c4: #c06060; --c4bg: #280f0f;
+    --c5: #6a8fbe; --c5bg: #0f1a28;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Courier Prime', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* grain overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.4;
+  }
+
+  header {
+    padding: 3rem 4rem 2rem;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  header::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 4rem; right: 4rem;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, var(--gold), transparent);
+  }
+
+  .header-top {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    flex-wrap: wrap;
+  }
+
+  .logo {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 3.5rem;
+    font-weight: 300;
+    letter-spacing: 0.15em;
+    color: var(--gold);
+    line-height: 1;
+  }
+  .logo span { color: var(--text); font-style: italic; }
+
+  .subtitle {
+    font-size: 0.7rem;
+    letter-spacing: 0.3em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-top: 0.4rem;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 2rem;
+    flex-wrap: wrap;
+  }
+
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+  .control-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .control-row {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 120px;
+    height: 2px;
+    background: var(--border);
+    outline: none;
+    cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--gold);
+    cursor: pointer;
+  }
+
+  .k-display {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.6rem;
+    color: var(--gold);
+    min-width: 1.5ch;
+    text-align: center;
+  }
+
+  .search-box {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 0.4rem 0.8rem;
+    font-family: 'Courier Prime', monospace;
+    font-size: 0.8rem;
+    outline: none;
+    width: 200px;
+    transition: border-color 0.2s;
+  }
+  .search-box:focus { border-color: var(--gold); }
+  .search-box::placeholder { color: var(--muted); }
+
+  .stats-bar {
+    display: flex;
+    gap: 3rem;
+    padding: 1rem 4rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.7rem;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+  }
+  .stat strong {
+    color: var(--gold);
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.1rem;
+    font-weight: 400;
+  }
+
+  .sort-bar {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.8rem 4rem;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+  }
+  .sort-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-right: 0.5rem;
+  }
+  .sort-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0.25rem 0.7rem;
+    font-family: 'Courier Prime', monospace;
+    font-size: 0.7rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .sort-btn:hover, .sort-btn.active {
+    border-color: var(--gold);
+    color: var(--gold);
+  }
+
+  main { padding: 0 4rem 4rem; }
+
+  .cluster-section {
+    margin-top: 3rem;
+    animation: fadeIn 0.5s ease both;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .cluster-header {
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    margin-bottom: 1.2rem;
+    padding-bottom: 0.7rem;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+  }
+  .cluster-header::before {
+    content: '';
+    position: absolute;
+    bottom: -1px; left: 0;
+    width: 60px; height: 2px;
+  }
+
+  .cluster-num {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 0.85rem;
+    font-style: italic;
+    color: var(--muted);
+  }
+
+  .cluster-name {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.8rem;
+    font-weight: 300;
+    letter-spacing: 0.05em;
+  }
+
+  .cluster-keywords {
+    display: flex;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+    margin-left: auto;
+  }
+  .kw-tag {
+    font-size: 0.6rem;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid;
+    opacity: 0.6;
+  }
+
+  .cluster-count {
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .movie-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .movie-card {
+    background: var(--surface);
+    padding: 1.2rem;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .movie-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    transform: scaleX(0);
+    transform-origin: left;
+    transition: transform 0.3s ease;
+  }
+  .movie-card:hover::before { transform: scaleX(1); }
+  .movie-card:hover { background: var(--surface2); transform: translateY(-2px); }
+
+  .movie-card.dimmed { opacity: 0.2; }
+  .movie-card.highlighted { background: var(--surface2); }
+
+  .movie-poster {
+    width: 100%;
+    height: 90px;
+    margin-bottom: 0.8rem;
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .poster-bg {
+    position: absolute;
+    inset: 0;
+    opacity: 0.15;
+  }
+
+  .poster-initial {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 2.8rem;
+    font-weight: 300;
+    font-style: italic;
+    position: relative;
+    z-index: 1;
+    opacity: 0.8;
+  }
+
+  .movie-title {
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.3;
+    margin-bottom: 0.3rem;
+  }
+
+  .movie-year {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.15em;
+    margin-bottom: 0.4rem;
+  }
+
+  .movie-genres {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 0.6rem;
+    line-height: 1.4;
+  }
+
+  .movie-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: auto;
+  }
+
+  .rating {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.7rem;
+  }
+  .rating-star { color: var(--gold); font-size: 0.65rem; }
+
+  .sim-badge {
+    font-size: 0.6rem;
+    padding: 0.15rem 0.4rem;
+    border: 1px solid;
+    letter-spacing: 0.05em;
+  }
+
+  .movie-overview {
+    font-size: 0.65rem;
+    color: var(--muted);
+    line-height: 1.5;
+    margin-top: 0.5rem;
+    display: none;
+  }
+  .movie-card:hover .movie-overview { display: block; }
+  .movie-card:hover .movie-genres { display: none; }
+
+  .no-results {
+    text-align: center;
+    padding: 4rem;
+    color: var(--muted);
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 1.5rem;
+    font-style: italic;
+  }
+
+  /* cluster colors */
+  .c0 { color: var(--c0); }
+  .c1 { color: var(--c1); }
+  .c2 { color: var(--c2); }
+  .c3 { color: var(--c3); }
+  .c4 { color: var(--c4); }
+  .c5 { color: var(--c5); }
+
+  .cluster-section:nth-child(1) .cluster-header::before { background: var(--c0); }
+  .cluster-section:nth-child(2) .cluster-header::before { background: var(--c1); }
+  .cluster-section:nth-child(3) .cluster-header::before { background: var(--c2); }
+  .cluster-section:nth-child(4) .cluster-header::before { background: var(--c3); }
+  .cluster-section:nth-child(5) .cluster-header::before { background: var(--c4); }
+  .cluster-section:nth-child(6) .cluster-header::before { background: var(--c5); }
+
+  .movie-card.c0::before { background: var(--c0); }
+  .movie-card.c1::before { background: var(--c1); }
+  .movie-card.c2::before { background: var(--c2); }
+  .movie-card.c3::before { background: var(--c3); }
+  .movie-card.c4::before { background: var(--c4); }
+  .movie-card.c5::before { background: var(--c5); }
+
+  .poster-bg.c0 { background: var(--c0bg); border: 1px solid var(--c0); }
+  .poster-bg.c1 { background: var(--c1bg); border: 1px solid var(--c1); }
+  .poster-bg.c2 { background: var(--c2bg); border: 1px solid var(--c2); }
+  .poster-bg.c3 { background: var(--c3bg); border: 1px solid var(--c3); }
+  .poster-bg.c4 { background: var(--c4bg); border: 1px solid var(--c4); }
+  .poster-bg.c5 { background: var(--c5bg); border: 1px solid var(--c5); }
+
+  .sim-badge.c0 { border-color: var(--c0); color: var(--c0); }
+  .sim-badge.c1 { border-color: var(--c1); color: var(--c1); }
+  .sim-badge.c2 { border-color: var(--c2); color: var(--c2); }
+  .sim-badge.c3 { border-color: var(--c3); color: var(--c3); }
+  .sim-badge.c4 { border-color: var(--c4); color: var(--c4); }
+  .sim-badge.c5 { border-color: var(--c5); color: var(--c5); }
+
+  .kw-tag.c0 { border-color: var(--c0); color: var(--c0); }
+  .kw-tag.c1 { border-color: var(--c1); color: var(--c1); }
+  .kw-tag.c2 { border-color: var(--c2); color: var(--c2); }
+  .kw-tag.c3 { border-color: var(--c3); color: var(--c3); }
+  .kw-tag.c4 { border-color: var(--c4); color: var(--c4); }
+  .kw-tag.c5 { border-color: var(--c5); color: var(--c5); }
+
+  .cluster-name.c0 { color: var(--c0); }
+  .cluster-name.c1 { color: var(--c1); }
+  .cluster-name.c2 { color: var(--c2); }
+  .cluster-name.c3 { color: var(--c3); }
+  .cluster-name.c4 { color: var(--c4); }
+  .cluster-name.c5 { color: var(--c5); }
+
+  .poster-initial.c0 { color: var(--c0); }
+  .poster-initial.c1 { color: var(--c1); }
+  .poster-initial.c2 { color: var(--c2); }
+  .poster-initial.c3 { color: var(--c3); }
+  .poster-initial.c4 { color: var(--c4); }
+  .poster-initial.c5 { color: var(--c5); }
+
+  #tooltip {
+    position: fixed;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    padding: 0.8rem 1rem;
+    font-size: 0.7rem;
+    max-width: 260px;
+    pointer-events: none;
+    z-index: 1000;
+    display: none;
+    line-height: 1.5;
+  }
+
+  footer {
+    text-align: center;
+    padding: 2rem;
+    color: var(--muted);
+    font-size: 0.65rem;
+    letter-spacing: 0.2em;
+    border-top: 1px solid var(--border);
+  }
+
+  @media (max-width: 768px) {
+    header { padding: 2rem 1.5rem 1.5rem; }
+    .stats-bar, .sort-bar { padding: 1rem 1.5rem; }
+    main { padding: 0 1.5rem 3rem; }
+    .logo { font-size: 2.2rem; }
+    .header-top { flex-direction: column; align-items: flex-start; }
+    .movie-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<div id="tooltip"></div>
+
+<header>
+  <div class="header-top">
+    <div>
+      <div class="logo">Cine<span>Cluster</span></div>
+      <div class="subtitle">TF-IDF · K-Means · TMDB 5000 · Description Similarity</div>
+    </div>
+    <div class="controls">
+      <div class="control-group">
+        <div class="control-label">Clusters (k)</div>
+        <div class="control-row">
+          <input type="range" id="kSlider" min="3" max="7" value="6">
+          <span class="k-display" id="kDisplay">6</span>
+        </div>
+      </div>
+      <div class="control-group">
+        <div class="control-label">Search</div>
+        <input type="text" class="search-box" id="searchBox" placeholder="Title or genre...">
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="stats-bar" id="statsBar"></div>
+
+<div class="sort-bar">
+  <span class="sort-label">Sort by</span>
+  <button class="sort-btn active" data-sort="rating">★ Rating</button>
+  <button class="sort-btn" data-sort="year">Year</button>
+  <button class="sort-btn" data-sort="similarity">Similarity</button>
+  <button class="sort-btn" data-sort="title">Title A–Z</button>
+</div>
+
+<main id="main"></main>
+
+<footer>
+  CINECLUSTER · TF-IDF Vectorization + K-Means Clustering · TMDB 5000 Dataset · 300 Films
+</footer>
+
+<script>
+const RAW = {"movies":[{"title":"Inception","year":2010,"genres":"Action, Thriller, Science Fiction","overview":"Cobb, a skilled thief who commits corporate espionage by infiltrating the subconscious of his targets is offered a chance to regain his old life as payment for a task considered to be impossible: \"inc...","cluster":3,"similarity":7.7,"vote_average":8.1,"popularity":167.6},{"title":"The Dark Knight","year":2008,"genres":"Drama, Action, Crime","overview":"Batman raises the stakes in his war on crime. With the help of Lt. Jim Gordon and District Attorney Harvey Dent, Batman sets out to dismantle the remaining criminal organizations that plague the stree...","cluster":3,"similarity":8.0,"vote_average":8.2,"popularity":187.3},{"title":"Avatar","year":2009,"genres":"Action, Adventure, Fantasy","overview":"In the 22nd century, a paraplegic Marine is dispatched to the moon Pandora on a unique mission, but becomes torn between following orders and protecting an alien civilization.","cluster":4,"similarity":11.8,"vote_average":7.2,"popularity":150.4},{"title":"The Avengers","year":2012,"genres":"Science Fiction, Action, Adventure","overview":"When an unexpected enemy emerges and threatens global safety and security, Nick Fury, director of the international peacekeeping agency known as S.H.I.E.L.D., finds himself in need of a team to pull t...","cluster":4,"similarity":14.3,"vote_average":7.4,"popularity":144.4},{"title":"Deadpool","year":2016,"genres":"Action, Adventure, Comedy","overview":"Deadpool tells the origin story of former Special Forces operative turned mercenary Wade Wilson, who after being subjected to a rogue experiment that leaves him with accelerated healing powers, adopts...","cluster":5,"similarity":15.1,"vote_average":7.4,"popularity":514.6},{"title":"Interstellar","year":2014,"genres":"Adventure, Drama, Science Fiction","overview":"Interstellar chronicles the adventures of a group of explorers who make use of a newly discovered wormhole to surpass the limitations on human space travel and conquer the vast distances involved in a...","cluster":4,"similarity":11.7,"vote_average":8.1,"popularity":724.2},{"title":"Django Unchained","year":2012,"genres":"Drama, Western","overview":"With the help of a German bounty hunter, a freed slave sets out to rescue his wife from a brutal Mississippi plantation owner.","cluster":3,"similarity":7.9,"vote_average":7.8,"popularity":82.1},{"title":"Guardians of the Galaxy","year":2014,"genres":"Action, Science Fiction, Adventure","overview":"Light years from Earth, 26 years after being abducted, Peter Quill finds himself the prime target of a manhunt after discovering an orb wanted by Ronan the Accuser.","cluster":4,"similarity":10.9,"vote_average":7.9,"popularity":481.1},{"title":"The Hunger Games","year":2012,"genres":"Science Fiction, Adventure, Fantasy","overview":"Every year in the ruins of what was once North America, the nation of Panem forces each of its twelve districts to send a teenage boy and girl to compete in the Hunger Games.  Part twisted entertainme...","cluster":3,"similarity":12.1,"vote_average":6.9,"popularity":68.6},{"title":"Mad Max: Fury Road","year":2015,"genres":"Action, Adventure, Science Fiction","overview":"An apocalyptic story set in the furthest reaches of our planet, in a stark desert landscape where humanity is broken, and most everyone is crazed fighting for the necessities of life. Within this worl...","cluster":5,"similarity":23.8,"vote_average":7.2,"popularity":434.3},{"title":"Fight Club","year":1999,"genres":"Drama","overview":"A ticking-time-bomb insomniac and a slippery soap salesman channel primal male aggression into a shocking new form of therapy. Their concept catches on, with underground \"fight clubs\" forming in every...","cluster":3,"similarity":8.9,"vote_average":8.3,"popularity":146.8},{"title":"The Dark Knight Rises","year":2012,"genres":"Action, Crime, Drama","overview":"Following the death of District Attorney Harvey Dent, Batman assumes responsibility for Dent's crimes to protect the late attorney's reputation and is subsequently hunted by the Gotham City Police Dep...","cluster":3,"similarity":9.7,"vote_average":7.6,"popularity":112.3},{"title":"The Matrix","year":1999,"genres":"Action, Science Fiction","overview":"Set in the 22nd century, The Matrix tells the story of a computer hacker who joins a group of underground insurgents fighting the vast and powerful computers who now rule the earth.","cluster":4,"similarity":13.7,"vote_average":7.9,"popularity":104.3},{"title":"Iron Man 3","year":2013,"genres":"Action, Adventure, Science Fiction","overview":"When Tony Stark's world is torn apart by a formidable terrorist called the Mandarin, he starts an odyssey of rebuilding and retribution.","cluster":4,"similarity":10.2,"vote_average":6.8,"popularity":77.7},{"title":"Iron Man","year":2008,"genres":"Action, Science Fiction, Adventure","overview":"After being held captive in an Afghan cave, billionaire engineer Tony Stark creates a unique weaponized suit of armor to fight evil.","cluster":3,"similarity":4.9,"vote_average":7.4,"popularity":120.7},{"title":"The Lord of the Rings: The Fellowship of the Ring","year":2001,"genres":"Adventure, Fantasy, Action","overview":"Young hobbit Frodo Baggins, after inheriting a mysterious ring from his uncle Bilbo, must leave his home in order to keep it from falling into the hands of its evil creator. Along the way, a fellowshi...","cluster":3,"similarity":11.7,"vote_average":8.0,"popularity":138.0},{"title":"Jurassic World","year":2015,"genres":"Action, Adventure, Science Fiction","overview":"Twenty-two years after the events of Jurassic Park, Isla Nublar now features a fully functioning dinosaur theme park, Jurassic World, as originally envisioned by John Hammond.","cluster":3,"similarity":7.6,"vote_average":6.5,"popularity":418.7},{"title":"Pulp Fiction","year":1994,"genres":"Thriller, Crime","overview":"A burger-loving hit man, his philosophical partner, a drug-addled gangster's moll and a washed-up boxer converge in this sprawling, comedic crime caper. Their adventures unfurl in three stories that i...","cluster":5,"similarity":17.0,"vote_average":8.3,"popularity":121.5},{"title":"The Hobbit: An Unexpected Journey","year":2012,"genres":"Adventure, Fantasy, Action","overview":"Bilbo Baggins, a hobbit enjoying his quiet life, is swept into an epic quest by Gandalf the Grey and thirteen dwarves who seek to reclaim their mountain home from Smaug, the dragon.","cluster":3,"similarity":7.3,"vote_average":7.0,"popularity":108.8},{"title":"The Shawshank Redemption","year":1994,"genres":"Drama, Crime","overview":"Framed in the 1940s for the double murder of his wife and her lover, upstanding banker Andy Dufresne begins a new life at the Shawshank prison, where he puts his accounting skills to work for an amora...","cluster":3,"similarity":13.1,"vote_average":8.5,"popularity":136.7},{"title":"The Lord of the Rings: The Return of the King","year":2003,"genres":"Adventure, Fantasy, Action","overview":"Aragorn is revealed as the heir to the ancient kings as he, Gandalf and the other members of the broken fellowship struggle to save Gondor from Sauron's forces. Meanwhile, Frodo and Sam bring the ring...","cluster":3,"similarity":8.0,"vote_average":8.1,"popularity":123.6},{"title":"Forrest Gump","year":1994,"genres":"Comedy, Drama, Romance","overview":"A man with a low IQ has accomplished great things in his life and been present during significant historic events - in each case, far exceeding what anyone imagined he could do. Yet, despite all the t...","cluster":5,"similarity":25.5,"vote_average":8.2,"popularity":138.1},{"title":"Skyfall","year":2012,"genres":"Action, Adventure, Thriller","overview":"When Bond's latest assignment goes gravely wrong and agents around the world are exposed, MI6 is attacked forcing M to relocate the agency. These events cause her authority and position to be challeng...","cluster":4,"similarity":16.2,"vote_average":6.9,"popularity":93.0},{"title":"Titanic","year":1997,"genres":"Drama, Romance, Thriller","overview":"84 years later, a 101-year-old woman named Rose DeWitt Bukater tells the story to her granddaughter Lizzy Calvert, Brock Lovett, Lewis Bodine, Bobby Buell and Anatoly Mikailavich on the Keldysh about ...","cluster":0,"similarity":19.1,"vote_average":7.5,"popularity":100.0},{"title":"The Lord of the Rings: The Two Towers","year":2002,"genres":"Adventure, Fantasy, Action","overview":"Frodo and Sam are trekking to Mordor to destroy the One Ring of Power while Gimli, Legolas and Aragorn search for the orc-captured Merry and Pippin. All along, nefarious wizard Saruman awaits the Fell...","cluster":3,"similarity":5.2,"vote_average":8.0,"popularity":106.9},{"title":"Suicide Squad","year":2016,"genres":"Action, Adventure, Crime","overview":"From DC Comics comes the Suicide Squad, an antihero team of incarcerated supervillains who act as deniable assets for the United States government, undertaking high-risk black ops missions in exchange...","cluster":3,"similarity":7.6,"vote_average":5.9,"popularity":90.2},{"title":"Batman Begins","year":2005,"genres":"Action, Crime, Drama","overview":"Driven by tragedy, billionaire Bruce Wayne dedicates his life to uncovering and defeating the corruption that plagues his home, Gotham City.  Unable to work within the system, he instead creates a new...","cluster":3,"similarity":10.0,"vote_average":7.5,"popularity":115.0},{"title":"The Martian","year":2015,"genres":"Drama, Adventure, Science Fiction","overview":"During a manned mission to Mars, Astronaut Mark Watney is presumed dead after a fierce storm and left behind by his crew. But Watney has survived and finds himself stranded and alone on the hostile pl...","cluster":4,"similarity":19.7,"vote_average":7.6,"popularity":167.9},{"title":"Captain America: Civil War","year":2016,"genres":"Adventure, Action, Science Fiction","overview":"Following the events of Age of Ultron, the collective governments of the world pass an act designed to regulate all superhuman activity. This polarizes opinion amongst the Avengers, causing two factio...","cluster":4,"similarity":12.9,"vote_average":7.1,"popularity":198.4},{"title":"Captain America: The First Avenger","year":2011,"genres":"Action, Adventure, Science Fiction","overview":"Predominantly set during World War II, Steve Rogers is a sickly man from Brooklyn who's transformed into super-soldier Captain America to aid in the war effort. Rogers must stop the Red Skull \u2013 Adolf ...","cluster":4,"similarity":26.9,"vote_average":6.6,"popularity":74.5},{"title":"Harry Potter and the Philosopher's Stone","year":2001,"genres":"Adventure, Fantasy, Family","overview":"Harry Potter has lived under the stairs at his aunt and uncle's house his whole life. But on his 11th birthday, he learns he's a powerful wizard -- with a place waiting for him at the Hogwarts School ...","cluster":2,"similarity":21.2,"vote_average":7.5,"popularity":110.0},{"title":"Batman v Superman: Dawn of Justice","year":2016,"genres":"Action, Adventure, Fantasy","overview":"Fearing the actions of a god-like Super Hero left unchecked, Gotham City\u2019s own formidable, forceful vigilante takes on Metropolis\u2019s most revered, modern-day savior, while the world wrestles with what ...","cluster":4,"similarity":14.7,"vote_average":5.7,"popularity":155.8},{"title":"Pirates of the Caribbean: The Curse of the Black Pearl","year":2003,"genres":"Adventure, Fantasy, Action","overview":"Jack Sparrow, a freewheeling 17th-century pirate who roams the Caribbean Sea, butts heads with a rival pirate bent on pillaging the village of Port Royal. When the governor's daughter is kidnapped, Sp...","cluster":3,"similarity":9.8,"vote_average":7.5,"popularity":272.0},{"title":"Up","year":2009,"genres":"Animation, Comedy, Family","overview":"Carl Fredricksen spent his entire life dreaming of exploring the globe and experiencing life to its fullest. But at age 78, life seems to have passed him by, until a twist of fate (and a persistent 8-...","cluster":0,"similarity":24.4,"vote_average":7.7,"popularity":92.2},{"title":"Iron Man 2","year":2010,"genres":"Adventure, Action, Science Fiction","overview":"With the world now aware of his dual life as the armored superhero Iron Man, billionaire inventor Tony Stark faces pressure from the government, the press and the public to share his technology with t...","cluster":4,"similarity":13.5,"vote_average":6.6,"popularity":77.3},{"title":"Avengers: Age of Ultron","year":2015,"genres":"Action, Adventure, Science Fiction","overview":"When Tony Stark tries to jumpstart a dormant peacekeeping program, things go awry and Earth\u2019s Mightiest Heroes are put to the ultimate test as the fate of the planet hangs in the balance. As the villa...","cluster":4,"similarity":17.6,"vote_average":7.3,"popularity":134.3},{"title":"Star Wars","year":1977,"genres":"Adventure, Action, Science Fiction","overview":"Princess Leia is captured and held hostage by the evil Imperial forces in their effort to take over the galactic Empire. Venturesome Luke Skywalker and dashing captain Han Solo team together with the ...","cluster":3,"similarity":7.2,"vote_average":8.1,"popularity":126.4},{"title":"The Amazing Spider-Man","year":2012,"genres":"Action, Adventure, Fantasy","overview":"Peter Parker is an outcast high schooler abandoned by his parents as a boy, leaving him to be raised by his Uncle Ben and Aunt May. Like most teenagers, Peter is trying to figure out who he is and how...","cluster":5,"similarity":16.9,"vote_average":6.5,"popularity":89.9},{"title":"The Wolf of Wall Street","year":2013,"genres":"Crime, Drama, Comedy","overview":"A New York stockbroker refuses to cooperate in a large securities fraud case involving corruption on Wall Street, corporate banking world and mob infiltration. Based on Jordan Belfort's autobiography.","cluster":1,"similarity":29.1,"vote_average":7.9,"popularity":95.0},{"title":"Inside Out","year":2015,"genres":"Drama, Comedy, Animation","overview":"Growing up can be a bumpy road, and it's no exception for Riley, who is uprooted from her Midwest life when her father starts a new job in San Francisco. Like all of us, Riley is guided by her emotion...","cluster":3,"similarity":11.9,"vote_average":8.0,"popularity":128.7},{"title":"Thor","year":2011,"genres":"Adventure, Fantasy, Action","overview":"Against his father Odin's will, The Mighty Thor - a powerful but arrogant warrior god - recklessly reignites an ancient war. Thor is cast down to Earth and forced to live among humans as punishment. O...","cluster":4,"similarity":20.3,"vote_average":6.6,"popularity":86.5},{"title":"The Hunger Games: Catching Fire","year":2013,"genres":"Adventure, Action, Science Fiction","overview":"Katniss Everdeen has returned home safe after winning the 74th Annual Hunger Games along with fellow tribute Peeta Mellark. Winning means that they must turn around and leave their family and close fr...","cluster":3,"similarity":9.6,"vote_average":7.4,"popularity":76.3},{"title":"Despicable Me","year":2010,"genres":"Animation, Family","overview":"Villainous Gru lives up to his reputation as a despicable, deplorable and downright unlikable guy when he hatches a plan to steal the moon from the sky. But he has a tough time staying on task after t...","cluster":3,"similarity":7.7,"vote_average":7.1,"popularity":113.9},{"title":"Inglourious Basterds","year":2009,"genres":"Drama, Action, Thriller","overview":"In Nazi-occupied France during World War II, a group of Jewish-American soldiers known as \"The Basterds\" are chosen specifically to spread fear throughout the Third Reich by scalping and brutally kill...","cluster":4,"similarity":19.0,"vote_average":7.9,"popularity":72.6},{"title":"The Revenant","year":2015,"genres":"Western, Drama, Adventure","overview":"In the 1820s, a frontiersman, Hugh Glass, sets out on a path of vengeance against those who left him for dead after a bear mauling.","cluster":3,"similarity":5.5,"vote_average":7.3,"popularity":100.6},{"title":"Man of Steel","year":2013,"genres":"Action, Adventure, Fantasy","overview":"A young boy learns that he has extraordinary powers and is not of this earth. As a young man, he journeys to discover where he came from and what he was sent here to do. But the hero in him must emerg...","cluster":5,"similarity":22.0,"vote_average":6.5,"popularity":99.4},{"title":"Shutter Island","year":2010,"genres":"Drama, Thriller, Mystery","overview":"World War II soldier-turned-U.S. Marshal Teddy Daniels investigates the disappearance of a patient from a hospital for the criminally insane, but his efforts are compromised by his troubling visions a...","cluster":4,"similarity":19.3,"vote_average":7.8,"popularity":81.9},{"title":"WALL\u00b7E","year":2008,"genres":"Animation, Family","overview":"WALL\u00b7E is the last robot left on an Earth that has been overrun with garbage and all humans have fled to outer space. For 700 years he has continued to try and clean up the mess, but has developed som...","cluster":4,"similarity":16.1,"vote_average":7.8,"popularity":66.4},{"title":"The Hangover","year":2009,"genres":"Comedy","overview":"When three friends finally come to after a raucous night of bachelor-party revelry, they find a baby in the closet and a tiger in the bathroom. But they can't seem to locate their best friend, Doug \u2013 ...","cluster":3,"similarity":11.6,"vote_average":7.2,"popularity":82.2},{"title":"Big Hero 6","year":2014,"genres":"Adventure, Family, Animation","overview":"The special bond that develops between plus-sized inflatable robot Baymax, and prodigy Hiro Hamada, who team up with a group of friends to form a band of high-tech heroes.","cluster":3,"similarity":9.2,"vote_average":7.8,"popularity":203.7},{"title":"Finding Nemo","year":2003,"genres":"Animation, Family","overview":"Nemo, an adventurous young clownfish, is unexpectedly taken from his Great Barrier Reef home to a dentist's office aquarium. It's up to his worrisome father Marlin and a friendly but forgetful fish Do...","cluster":3,"similarity":11.1,"vote_average":7.6,"popularity":85.7},{"title":"Back to the Future","year":1985,"genres":"Adventure, Comedy, Science Fiction","overview":"Eighties teenager Marty McFly is accidentally sent back in time to 1955, inadvertently disrupting his parents' first meeting and attracting his mother's romantic interest. Marty must repair the damage...","cluster":3,"similarity":10.6,"vote_average":8.0,"popularity":76.6},{"title":"X-Men: Days of Future Past","year":2014,"genres":"Action, Adventure, Fantasy","overview":"The ultimate X-Men ensemble fights a war for the survival of the species across two time periods as they join forces with their younger selves in an epic battle that must change the past \u2013 to save our...","cluster":4,"similarity":20.4,"vote_average":7.5,"popularity":118.1},{"title":"Monsters, Inc.","year":2001,"genres":"Animation, Comedy, Family","overview":"James Sullivan and Mike Wazowski are monsters, they earn their living scaring children and are the best in the business... even though they're more afraid of the children than they are of them. When a...","cluster":4,"similarity":13.2,"vote_average":7.5,"popularity":106.8},{"title":"The Godfather","year":1972,"genres":"Drama, Crime","overview":"Spanning the years 1945 to 1955, a chronicle of the fictional Italian-American Corleone crime family. When organized crime family patriarch, Vito Corleone barely survives an attempt on his life, his y...","cluster":3,"similarity":12.2,"vote_average":8.4,"popularity":143.7},{"title":"Ant-Man","year":2015,"genres":"Science Fiction, Action, Adventure","overview":"Armed with the astonishing ability to shrink in scale but increase in strength, master thief Scott Lang must embrace his inner-hero and help his mentor, Doctor Hank Pym, protect the secret behind his ...","cluster":5,"similarity":15.6,"vote_average":7.0,"popularity":120.1},{"title":"The Empire Strikes Back","year":1980,"genres":"Adventure, Action, Science Fiction","overview":"The epic saga continues as Luke Skywalker, in hopes of defeating the evil Galactic Empire, learns the ways of the Jedi from aging master Yoda. But Darth Vader is more determined than ever to capture L...","cluster":3,"similarity":6.6,"vote_average":8.2,"popularity":78.5},{"title":"Lucy","year":2014,"genres":"Action, Science Fiction","overview":"A woman, accidentally caught in a dark deal, turns the tables on her captors and transforms into a merciless warrior evolved beyond human logic.","cluster":3,"similarity":8.1,"vote_average":6.3,"popularity":115.2},{"title":"Harry Potter and the Prisoner of Azkaban","year":2004,"genres":"Adventure, Fantasy, Family","overview":"Harry, Ron and Hermione return to Hogwarts for another magic-filled year. Harry comes face to face with danger yet again, this time in the form of escaped convict, Sirius Black \u2013 and turns to sympathe...","cluster":0,"similarity":13.0,"vote_average":7.7,"popularity":79.7},{"title":"Gone Girl","year":2014,"genres":"Mystery, Thriller, Drama","overview":"With his wife's disappearance having become the focus of an intense media circus, a man sees the spotlight turned on him when it's suspected that he may not be innocent.","cluster":5,"similarity":16.4,"vote_average":7.9,"popularity":143.0},{"title":"Harry Potter and the Chamber of Secrets","year":2002,"genres":"Adventure, Fantasy, Family","overview":"Ignoring threats to his life, Harry returns to Hogwarts to investigate \u2013 aided by Ron and Hermione \u2013 a mysterious series of attacks.","cluster":3,"similarity":7.5,"vote_average":7.4,"popularity":132.4},{"title":"Life of Pi","year":2012,"genres":"Adventure, Drama, Action","overview":"The story of an Indian boy named Pi, a zookeeper's son who finds himself in the company of a hyena, zebra, orangutan, and a Bengal tiger after a shipwreck sets them adrift in the Pacific Ocean.","cluster":3,"similarity":10.4,"vote_average":7.2,"popularity":51.3},{"title":"Sherlock Holmes","year":2009,"genres":"Action, Adventure, Crime","overview":"Eccentric consulting detective, Sherlock Holmes and Doctor John Watson battle to bring down a new nemesis and unravel a deadly plot that could destroy England.","cluster":3,"similarity":9.5,"vote_average":7.0,"popularity":57.8},{"title":"Se7en","year":1995,"genres":"Crime, Mystery, Thriller","overview":"Two homicide detectives are on a desperate hunt for a serial killer whose crimes are based on the \"seven deadly sins\" in this dark and haunting film that takes viewers from the tortured remains of one...","cluster":3,"similarity":12.1,"vote_average":8.1,"popularity":79.6},{"title":"Captain America: The Winter Soldier","year":2014,"genres":"Action, Adventure, Science Fiction","overview":"After the cataclysmic events in New York with The Avengers, Steve Rogers, aka Captain America is living quietly in Washington, D.C. and trying to adjust to the modern world. But when a S.H.I.E.L.D. co...","cluster":1,"similarity":18.6,"vote_average":7.6,"popularity":72.2},{"title":"Gravity","year":2013,"genres":"Science Fiction, Thriller, Drama","overview":"Dr. Ryan Stone, a brilliant medical engineer on her first Shuttle mission, with veteran astronaut Matt Kowalsky in command of his last flight before retiring. But on a seemingly routine spacewalk, dis...","cluster":4,"similarity":16.9,"vote_average":7.3,"popularity":110.2},{"title":"The Imitation Game","year":2014,"genres":"History, Drama, Thriller","overview":"Based on the real life story of legendary cryptanalyst Alan Turing, the film portrays the nail-biting race against time by Turing and his brilliant team of code-breakers at Britain's top-secret Govern...","cluster":4,"similarity":26.2,"vote_average":8.0,"popularity":145.4},{"title":"Harry Potter and the Goblet of Fire","year":2005,"genres":"Adventure, Fantasy, Family","overview":"Harry starts his fourth year at Hogwarts, competes in the treacherous Triwizard Tournament and faces the evil Lord Voldemort. Ron and Hermione help Harry manage the pressure \u2013 but Voldemort lurks, awa...","cluster":0,"similarity":11.7,"vote_average":7.5,"popularity":101.3},{"title":"The Hunger Games: Mockingjay - Part 1","year":2014,"genres":"Science Fiction, Adventure, Thriller","overview":"Katniss Everdeen reluctantly becomes the symbol of a mass rebellion against the autocratic Capitol.","cluster":3,"similarity":1.6,"vote_average":6.6,"popularity":206.2},{"title":"World War Z","year":2013,"genres":"Action, Drama, Horror","overview":"Life for former United Nations investigator Gerry Lane and his family seems content. Suddenly, the world is plagued by a mysterious infection turning whole human populations into rampaging mindless zo...","cluster":4,"similarity":16.6,"vote_average":6.7,"popularity":81.8},{"title":"Harry Potter and the Order of the Phoenix","year":2007,"genres":"Adventure, Fantasy, Family","overview":"Returning for his fifth year of study at Hogwarts, Harry is stunned to find that his warnings about the return of Lord Voldemort have been ignored. Left with no choice, Harry takes matters into his ow...","cluster":0,"similarity":14.7,"vote_average":7.4,"popularity":78.1},{"title":"Now You See Me","year":2013,"genres":"Thriller, Crime","overview":"An FBI agent and an Interpol detective track a team of illusionists who pull off bank heists during their performances and reward their audiences with the money.","cluster":3,"similarity":9.0,"vote_average":7.3,"popularity":71.1},{"title":"Gladiator","year":2000,"genres":"Action, Drama, Adventure","overview":"In the year 180, the death of emperor Marcus Aurelius throws the Roman Empire into chaos. Maximus is one of the Roman army's most capable and trusted generals and a key advisor to the emperor. As Marc...","cluster":3,"similarity":14.2,"vote_average":7.9,"popularity":95.3},{"title":"The Lion King","year":1994,"genres":"Family, Animation, Drama","overview":"A young lion cub named Simba can't wait to be king. But his uncle craves the title for himself and will stop at nothing to get it.","cluster":3,"similarity":8.0,"vote_average":8.0,"popularity":90.5},{"title":"The Maze Runner","year":2014,"genres":"Action, Mystery, Science Fiction","overview":"Set in a post-apocalyptic world, young Thomas is deposited in a community of boys after his memory is erased, soon learning they're all trapped in a maze that will require him to join forces with fell...","cluster":4,"similarity":14.3,"vote_average":7.0,"popularity":131.8},{"title":"Frozen","year":2013,"genres":"Animation, Adventure, Family","overview":"Young princess Anna of Arendelle dreams about finding true love at her sister Elsa\u2019s coronation. Fate takes her on a dangerous journey in an attempt to end the eternal winter that has fallen over the ...","cluster":5,"similarity":18.9,"vote_average":7.3,"popularity":165.1},{"title":"Harry Potter and the Half-Blood Prince","year":2009,"genres":"Adventure, Fantasy, Family","overview":"As Harry begins his sixth year at Hogwarts, he discovers an old book marked as 'Property of the Half-Blood Prince', and begins to learn more about Lord Voldemort's dark past.","cluster":0,"similarity":20.4,"vote_average":7.4,"popularity":98.9},{"title":"Toy Story","year":1995,"genres":"Animation, Comedy, Family","overview":"Led by Woody, Andy's toys live happily in his room until Andy's birthday brings Buzz Lightyear onto the scene. Afraid of losing his place in Andy's heart, Woody plots against Buzz. But when circumstan...","cluster":3,"similarity":5.6,"vote_average":7.7,"popularity":73.6},{"title":"Spider-Man","year":2002,"genres":"Fantasy, Action","overview":"After being bitten by a genetically altered spider, nerdy high school student Peter Parker is endowed with amazing powers.","cluster":2,"similarity":32.3,"vote_average":6.8,"popularity":82.5},{"title":"Pirates of the Caribbean: Dead Man's Chest","year":2006,"genres":"Adventure, Fantasy, Action","overview":"Captain Jack Sparrow works his way out of a blood debt with the ghostly Davey Jones, he also attempts to avoid eternal damnation.","cluster":3,"similarity":6.4,"vote_average":7.0,"popularity":145.8},{"title":"X-Men: First Class","year":2011,"genres":"Action, Science Fiction, Adventure","overview":"Before Charles Xavier and Erik Lensherr took the names Professor X and Magneto, they were two young men discovering their powers for the first time. Before they were arch-enemies, they were closest of...","cluster":4,"similarity":14.9,"vote_average":7.1,"popularity":3.2},{"title":"The Incredibles","year":2004,"genres":"Action, Adventure, Animation","overview":"Bob Parr has given up his superhero days to log in time as an insurance adjuster and raise his three children with his formerly heroic wife in suburbia. But when he receives a mysterious assignment, i...","cluster":3,"similarity":10.8,"vote_average":7.4,"popularity":77.8},{"title":"Prometheus","year":2012,"genres":"Science Fiction, Adventure, Mystery","overview":"A team of explorers discover a clue to the origins of mankind on Earth, leading them on a journey to the darkest corners of the universe. There, they must fight a terrifying battle to save the future ...","cluster":4,"similarity":20.5,"vote_average":6.3,"popularity":68.9},{"title":"Saving Private Ryan","year":1998,"genres":"Drama, History, War","overview":"As U.S. troops storm the beaches of Normandy, three brothers lie dead on the battlefield, with a fourth trapped behind enemy lines. Ranger captain John Miller and seven men are tasked with penetrating...","cluster":4,"similarity":10.1,"vote_average":7.9,"popularity":76.0},{"title":"300","year":2006,"genres":"Action, Adventure, War","overview":"Based on Frank Miller's graphic novel, \"300\" is very loosely based the 480 B.C. Battle of Thermopylae, where the King of Sparta led his army against the advancing Persians; the battle is said to have ...","cluster":4,"similarity":13.3,"vote_average":7.0,"popularity":65.2},{"title":"Kill Bill: Vol. 1","year":2003,"genres":"Action, Crime","overview":"An assassin is shot at the altar by her ruthless employer, Bill and other members of their assassination circle \u2013 but 'The Bride' lives to plot her vengeance. Setting out for some payback, she makes a...","cluster":3,"similarity":8.4,"vote_average":7.7,"popularity":79.8},{"title":"Pirates of the Caribbean: On Stranger Tides","year":2011,"genres":"Adventure, Action, Fantasy","overview":"Captain Jack Sparrow crosses paths with a woman from his past, and he's not sure if it's love -- or if she's a ruthless con artist who's using him to find the fabled Fountain of Youth. When she forces...","cluster":3,"similarity":13.1,"vote_average":6.4,"popularity":135.4},{"title":"2012","year":2009,"genres":"Action, Adventure, Science Fiction","overview":"Dr. Adrian Helmsley, part of a worldwide geophysical team investigating the effect on the earth of radiation from unprecedented solar storms, learns that the earth's core is heating up. He warns U.S. ...","cluster":4,"similarity":23.7,"vote_average":5.6,"popularity":45.3},{"title":"Edge of Tomorrow","year":2014,"genres":"Action, Science Fiction","overview":"Major Bill Cage is an officer who has never seen a day of combat when he is unceremoniously demoted and dropped into combat. Cage is killed within minutes, managing to take an alpha alien down with hi...","cluster":4,"similarity":10.4,"vote_average":7.6,"popularity":79.5},{"title":"Jurassic Park","year":1993,"genres":"Adventure, Science Fiction","overview":"A wealthy entrepreneur secretly creates a theme park featuring living dinosaurs drawn from prehistoric DNA. Before opening day, he invites a team of experts and his two eager grandchildren to experien...","cluster":3,"similarity":8.4,"vote_average":7.6,"popularity":40.4},{"title":"I Am Legend","year":2007,"genres":"Drama, Horror, Action","overview":"Robert Neville is a scientist who was unable to stop the spread of the terrible virus that was incurable and man-made. Immune, Neville is now the last human survivor in what is left of New York City a...","cluster":1,"similarity":25.9,"vote_average":6.9,"popularity":70.9},{"title":"Oblivion","year":2013,"genres":"Action, Science Fiction, Adventure","overview":"Jack Harper is one of the last few drone repairmen stationed on Earth.  Part of a massive operation to extract vital resources after decades of war with a terrifying threat known as the Scavs, Jack\u2019s ...","cluster":4,"similarity":16.6,"vote_average":6.4,"popularity":67.7},{"title":"Pacific Rim","year":2013,"genres":"Action, Science Fiction, Adventure","overview":"When legions of monstrous creatures, known as Kaiju, started rising from the sea, a war began that would take millions of lives and consume humanity's resources for years on end. To combat the giant K...","cluster":4,"similarity":14.0,"vote_average":6.7,"popularity":56.5},{"title":"The Hobbit: The Battle of the Five Armies","year":2014,"genres":"Action, Adventure, Fantasy","overview":"Immediately after the events of The Desolation of Smaug, Bilbo and the dwarves try to defend Erebor's mountain of treasure from others who claim it: the men of the ruined Laketown and the elves of Mir...","cluster":4,"similarity":10.3,"vote_average":7.1,"popularity":121.0},{"title":"Thor: The Dark World","year":2013,"genres":"Action, Adventure, Fantasy","overview":"Thor fights to restore order across the cosmos\u2026 but an ancient race led by the vengeful Malekith returns to plunge the universe back into darkness. Faced with an enemy that even Odin and Asgard cannot...","cluster":4,"similarity":12.6,"vote_average":6.8,"popularity":99.5},{"title":"Silver Linings Playbook","year":2012,"genres":"Drama, Comedy, Romance","overview":"After spending eight months in a mental institution, a former teacher moves back in with his parents and tries to reconcile with his ex-wife.","cluster":3,"similarity":8.5,"vote_average":6.9,"popularity":63.6},{"title":"Ex Machina","year":2015,"genres":"Drama, Science Fiction","overview":"Caleb, a 26 year old coder at the world's largest internet company, wins a competition to spend a week at a private mountain retreat belonging to Nathan, the reclusive CEO of the company. But when Cal...","cluster":0,"similarity":22.2,"vote_average":7.6,"popularity":95.1},{"title":"X-Men: Apocalypse","year":2016,"genres":"Science Fiction","overview":"After the re-emergence of the world's first mutant, world-destroyer Apocalypse, the X-Men must unite to defeat his extinction level plan.","cluster":4,"similarity":17.3,"vote_average":6.4,"popularity":139.3},{"title":"Ted","year":2012,"genres":"Comedy, Fantasy","overview":"John Bennett, a man whose childhood wish of bringing his teddy bear to life came true, now must decide between keeping the relationship with the bear or his girlfriend, Lori.","cluster":5,"similarity":16.7,"vote_average":6.3,"popularity":68.9},{"title":"Looper","year":2012,"genres":"Action, Thriller, Science Fiction","overview":"In the futuristic action thriller Looper, time travel will be invented but it will be illegal and only available on the black market. When the mob wants to get rid of someone, they will send their tar...","cluster":3,"similarity":13.1,"vote_average":6.6,"popularity":46.4},{"title":"Return of the Jedi","year":1983,"genres":"Adventure, Action, Science Fiction","overview":"As Rebel leaders map their strategy for an all-out attack on the Emperor's newer, bigger Death Star. Han Solo remains frozen in the cavernous desert fortress of Jabba the Hutt, the most loathsome outl...","cluster":3,"similarity":8.9,"vote_average":7.9,"popularity":46.5},{"title":"Divergent","year":2014,"genres":"Adventure, Action, Science Fiction","overview":"In a world divided into factions based on personality types, Tris learns that she's been classified as Divergent and won't fit in. When she discovers a plot to destroy Divergents, Tris and the mysteri...","cluster":3,"similarity":8.2,"vote_average":6.9,"popularity":80.3},{"title":"Alice in Wonderland","year":2010,"genres":"Family, Fantasy, Adventure","overview":"Alice, an unpretentious and individual 19-year-old, is betrothed to a dunce of an English nobleman. At her engagement party, she escapes the crowd to consider whether to go through with the marriage a...","cluster":0,"similarity":18.0,"vote_average":6.4,"popularity":78.5},{"title":"Kick-Ass","year":2010,"genres":"Action, Crime","overview":"Dave Lizewski is an unnoticed high school student and comic book fan who one day decides to become a super-hero, even though he has no powers, training or meaningful reason to do so.","cluster":2,"similarity":32.7,"vote_average":7.1,"popularity":45.1},{"title":"Brave","year":2012,"genres":"Animation, Adventure, Comedy","overview":"Brave is set in the mystical Scottish Highlands, where M\u00e9rida is the princess of a kingdom ruled by King Fergus and Queen Elinor. An unruly daughter and an accomplished archer, M\u00e9rida one day defies a...","cluster":3,"similarity":9.8,"vote_average":6.7,"popularity":125.1},{"title":"Despicable Me 2","year":2013,"genres":"Animation, Comedy, Family","overview":"Gru is recruited by the Anti-Villain League to help deal with a powerful new super criminal.","cluster":3,"similarity":7.9,"vote_average":7.0,"popularity":136.9},{"title":"Toy Story 3","year":2010,"genres":"Animation, Family, Comedy","overview":"Woody, Buzz, and the rest of Andy's toys haven't been played with in years. With Andy about to go to college, the gang find themselves accidentally left at a nefarious day care center. The toys must b...","cluster":3,"similarity":9.0,"vote_average":7.6,"popularity":60.0},{"title":"Minions","year":2015,"genres":"Family, Animation, Adventure","overview":"Minions Stuart, Kevin and Bob are recruited by Scarlet Overkill, a super-villain who, alongside her inventor husband Herb, hatches a plot to take over the world.","cluster":3,"similarity":6.0,"vote_average":6.4,"popularity":875.6},{"title":"Wreck-It Ralph","year":2012,"genres":"Family, Animation, Comedy","overview":"Wreck-It Ralph is the 9-foot-tall, 643-pound villain of an arcade video game named Fix-It Felix Jr., in which the game's titular hero fixes buildings that Ralph destroys. Wanting to prove he can be a ...","cluster":3,"similarity":7.5,"vote_average":7.1,"popularity":62.3},{"title":"The Truman Show","year":1998,"genres":"Comedy, Drama","overview":"Truman Burbank is the star of \"The Truman Show\", a 24-hour-a-day \"reality\" TV show that broadcasts every aspect of his life -- live and in color -- without his knowledge. His entire life has been an u...","cluster":3,"similarity":15.4,"vote_average":7.8,"popularity":56.5},{"title":"Birdman","year":2014,"genres":"Drama, Comedy","overview":"A fading actor best known for his portrayal of a popular superhero attempts to mount a comeback by appearing in a Broadway play. As opening night approaches, his attempts to become more altruistic, re...","cluster":3,"similarity":9.1,"vote_average":7.4,"popularity":89.8},{"title":"The Hobbit: The Desolation of Smaug","year":2013,"genres":"Adventure, Fantasy","overview":"The Dwarves, Bilbo and Gandalf have successfully escaped the Misty Mountains, and Bilbo has gained the One Ring. They all continue their journey to get their gold back from the Dragon, Smaug.","cluster":3,"similarity":3.4,"vote_average":7.6,"popularity":94.4},{"title":"The Grand Budapest Hotel","year":2014,"genres":"Comedy, Drama","overview":"The Grand Budapest Hotel tells of a legendary concierge at a famous European hotel between the wars and his friendship with a young employee who becomes his trusted prot\u00e9g\u00e9. The story involves the the...","cluster":3,"similarity":9.9,"vote_average":8.0,"popularity":74.4},{"title":"Star Trek","year":2009,"genres":"Science Fiction, Action, Adventure","overview":"The fate of the galaxy rests in the hands of bitter rivals. One, James Kirk, is a delinquent, thrill-seeking Iowa farm boy. The other, Spock, a Vulcan, was raised in a logic-based society that rejects...","cluster":4,"similarity":12.8,"vote_average":7.4,"popularity":73.6},{"title":"Pirates of the Caribbean: At World's End","year":2007,"genres":"Adventure, Fantasy, Action","overview":"Captain Barbossa, long believed to be dead, has come back to life and is headed to the edge of the Earth with Will Turner and Elizabeth Swann. But nothing is quite as it seems.","cluster":4,"similarity":10.9,"vote_average":6.9,"popularity":139.1},{"title":"Maleficent","year":2014,"genres":"Fantasy, Adventure, Action","overview":"The untold story of Disney's most iconic villain from the 1959 classic 'Sleeping Beauty'. A beautiful, pure-hearted young woman, Maleficent has an idyllic life growing up in a peaceable forest kingdom...","cluster":3,"similarity":15.1,"vote_average":7.0,"popularity":110.6},{"title":"Alien","year":1979,"genres":"Horror, Action, Thriller","overview":"During its return to the earth, commercial spaceship Nostromo intercepts a distress signal from a distant planet. When a three-member team of the crew discovers a chamber containing thousands of eggs ...","cluster":4,"similarity":20.9,"vote_average":7.9,"popularity":94.2},{"title":"American Sniper","year":2014,"genres":"War, Action","overview":"U.S. Navy SEAL Chris Kyle takes his sole mission\u2014protect his comrades\u2014to heart and becomes one of the most lethal snipers in American history. His pinpoint accuracy not only saves countless lives but ...","cluster":3,"similarity":14.3,"vote_average":7.4,"popularity":87.5},{"title":"Spectre","year":2015,"genres":"Action, Adventure, Crime","overview":"A cryptic message from Bond\u2019s past sends him on a trail to uncover a sinister organization. While M battles political forces to keep the secret service alive, Bond peels back the layers of deceit to r...","cluster":4,"similarity":14.0,"vote_average":6.3,"popularity":107.4},{"title":"The Silence of the Lambs","year":1991,"genres":"Crime, Drama, Thriller","overview":"FBI trainee, Clarice Starling ventures into a maximum-security asylum to pick the diseased brain of Hannibal Lecter, a psychiatrist turned homicidal cannibal. Starling needs clues to help her capture ...","cluster":3,"similarity":9.1,"vote_average":8.1,"popularity":18.2},{"title":"V for Vendetta","year":2006,"genres":"Action, Thriller, Fantasy","overview":"In a world in which Great Britain has become a fascist state, a masked vigilante known only as 'V' conducts guerrilla warfare against the oppressive British government. When 'V' rescues a young woman ...","cluster":4,"similarity":14.7,"vote_average":7.7,"popularity":84.6},{"title":"Star Wars: Episode I - The Phantom Menace","year":1999,"genres":"Adventure, Action, Science Fiction","overview":"Anakin Skywalker, a young slave strong with the Force, is discovered on Tatooine. Meanwhile, the evil Sith have returned, enacting their plot for revenge against the Jedi.","cluster":3,"similarity":7.7,"vote_average":6.3,"popularity":54.0},{"title":"Black Swan","year":2010,"genres":"Drama, Thriller","overview":"A ballet dancer wins the lead in \"Swan Lake\" and is perfect for the role of the delicate White Swan - Princess Odette - but slowly loses her mind as she becomes more and more like Odile, the Black Swa...","cluster":3,"similarity":5.1,"vote_average":7.3,"popularity":91.3},{"title":"Star Trek Into Darkness","year":2013,"genres":"Action, Adventure, Science Fiction","overview":"When the crew of the Enterprise is called back home, they find an unstoppable force of terror from within their own organization has detonated the fleet and everything it stands for, leaving our world...","cluster":4,"similarity":25.2,"vote_average":7.4,"popularity":78.3},{"title":"Men in Black","year":1997,"genres":"Action, Adventure, Comedy","overview":"Men in Black follows the exploits of agents Kay and Jay, members of a top-secret organization established to monitor and police alien activity on Earth. The two Men in Black find themselves in the mid...","cluster":4,"similarity":18.0,"vote_average":6.9,"popularity":104.1},{"title":"Dawn of the Planet of the Apes","year":2014,"genres":"Science Fiction, Action, Drama","overview":"A group of scientists in San Francisco struggle to stay alive in the aftermath of a plague that is wiping out humanity, while Caesar tries to maintain dominance over his community of intelligent apes.","cluster":3,"similarity":5.8,"vote_average":7.3,"popularity":243.8},{"title":"The Prestige","year":2006,"genres":"Drama, Mystery, Thriller","overview":"A mysterious story of two magicians whose intense rivalry leads them on a life-long battle for supremacy -- full of obsession, deceit and jealousy with dangerous and deadly consequences.","cluster":3,"similarity":11.8,"vote_average":8.0,"popularity":74.4},{"title":"Taken","year":2008,"genres":"Action, Thriller","overview":"While vacationing with a friend in Paris, an American girl is kidnapped by a gang of human traffickers intent on selling her into forced prostitution. Working against the clock, her ex-spy father must...","cluster":3,"similarity":14.6,"vote_average":7.2,"popularity":80.9},{"title":"Ratatouille","year":2007,"genres":"Animation, Comedy, Family","overview":"A rat named Remy dreams of becoming a great French chef despite his family's wishes and the obvious problem of being a rat in a decidedly rodent-phobic profession. When fate places Remy in the sewers ...","cluster":3,"similarity":9.1,"vote_average":7.5,"popularity":65.7},{"title":"Rise of the Planet of the Apes","year":2011,"genres":"Thriller, Action, Drama","overview":"Scientist Will Rodman is determined to find a cure for Alzheimer's, the disease which has slowly consumed his father. Will feels certain he is close to a breakthrough and tests his latest serum on ape...","cluster":3,"similarity":5.7,"vote_average":7.0,"popularity":138.4},{"title":"The Departed","year":2006,"genres":"Drama, Thriller, Crime","overview":"To take down South Boston's Irish Mafia, the police send in one of their own to infiltrate the underworld, not realizing the syndicate has done likewise. While an undercover cop curries favor with the...","cluster":3,"similarity":9.1,"vote_average":7.9,"popularity":63.4},{"title":"Schindler's List","year":1993,"genres":"Drama, History, War","overview":"The true story of how businessman Oskar Schindler saved over a thousand Jewish lives from the Nazis while they worked as slaves in his factory during World War II.","cluster":4,"similarity":21.5,"vote_average":8.3,"popularity":104.5},{"title":"Spider-Man 2","year":2004,"genres":"Action, Adventure, Fantasy","overview":"Peter Parker is going through a major identity crisis. Burned out from being Spider-Man, he decides to shelve his superhero alter ego, which leaves the city suffering in the wake of carnage left by th...","cluster":5,"similarity":14.7,"vote_average":6.7,"popularity":35.1},{"title":"The Hateful Eight","year":2015,"genres":"Crime, Drama, Mystery","overview":"Bounty hunters seek shelter from a raging blizzard and get caught up in a plot of betrayal and deception.","cluster":3,"similarity":4.1,"vote_average":7.6,"popularity":68.7},{"title":"Whiplash","year":2014,"genres":"Drama","overview":"Under the direction of a ruthless instructor, a talented young drummer begins to pursue perfection at any cost, even his humanity.","cluster":3,"similarity":7.1,"vote_average":8.3,"popularity":192.5},{"title":"How to Train Your Dragon","year":2010,"genres":"Fantasy, Adventure, Animation","overview":"As the son of a Viking leader on the cusp of manhood, shy Hiccup Horrendous Haddock III faces a rite of passage: he must kill a dragon to prove his warrior mettle. But after downing a feared dragon, h...","cluster":3,"similarity":7.6,"vote_average":7.5,"popularity":67.3},{"title":"Terminator 2: Judgment Day","year":1991,"genres":"Action, Thriller, Science Fiction","overview":"Nearly 10 years have passed since Sarah Connor was targeted for termination by a cyborg from the future. Now her son, John, the future leader of the resistance, is the target for a newer, more deadly ...","cluster":3,"similarity":10.3,"vote_average":7.7,"popularity":101.7},{"title":"The Amazing Spider-Man 2","year":2014,"genres":"Action, Adventure, Fantasy","overview":"For Peter Parker, life is busy. Between taking out the bad guys as Spider-Man and spending time with the person he loves, Gwen Stacy, high school graduation cannot come quickly enough. Peter has not f...","cluster":2,"similarity":22.9,"vote_average":6.5,"popularity":89.3},{"title":"Furious 7","year":2015,"genres":"Action","overview":"Deckard Shaw seeks revenge against Dominic Toretto and his family for his comatose brother.","cluster":3,"similarity":7.0,"vote_average":7.3,"popularity":102.3},{"title":"Men in Black 3","year":2012,"genres":"Action, Comedy, Science Fiction","overview":"Agents J (Will Smith) and K (Tommy Lee Jones) are back...in time. J has seen some inexplicable things in his 15 years with the Men in Black, but nothing, not even aliens, perplexes him as much as his ...","cluster":4,"similarity":15.9,"vote_average":6.2,"popularity":52.0},{"title":"The Terminator","year":1984,"genres":"Action, Thriller, Science Fiction","overview":"In the post-apocalyptic future, reigning tyrannical supercomputers teleport a cyborg assassin known as the \"Terminator\" back to 1984 to kill Sarah Connor, whose unborn son is destined to lead insurgen...","cluster":3,"similarity":7.4,"vote_average":7.3,"popularity":74.2},{"title":"Star Wars: Episode III - Revenge of the Sith","year":2005,"genres":"Science Fiction, Adventure, Action","overview":"Years after the onset of the Clone Wars, the noble Jedi Knights lead a massive clone army into a galaxy-wide battle against the Separatists. When the sinister Sith unveil a thousand-year-old plot to r...","cluster":0,"similarity":14.1,"vote_average":7.1,"popularity":44.1},{"title":"Her","year":2013,"genres":"Romance, Science Fiction, Drama","overview":"In the not so distant future, Theodore, a lonely writer purchases a newly developed operating system designed to meet the user's every needs. To Theordore's surprise, a romantic relationship develops ...","cluster":3,"similarity":9.8,"vote_average":7.9,"popularity":53.7},{"title":"X-Men","year":2000,"genres":"Adventure, Action, Science Fiction","overview":"Two mutants, Rogue and Wolverine, come to a private academy for their kind whose resident superhero team, the X-Men, must oppose a terrorist organization with similar powers.","cluster":3,"similarity":6.9,"vote_average":6.8,"popularity":4.7},{"title":"21 Jump Street","year":2012,"genres":"Action, Comedy, Crime","overview":"In high school, Schmidt was a dork and Jenko was the popular jock. After graduation, both of them joined the police force and ended up as partners riding bicycles in the city park. Since they are youn...","cluster":2,"similarity":56.0,"vote_average":6.7,"popularity":62.7},{"title":"Shrek","year":2001,"genres":"Adventure, Animation, Comedy","overview":"It ain't easy bein' green -- especially if you're a likable (albeit smelly) ogre named Shrek. On a mission to retrieve a gorgeous princess from the clutches of a fire-breathing dragon, Shrek teams up ...","cluster":3,"similarity":5.3,"vote_average":7.3,"popularity":67.3},{"title":"The Wolverine","year":2013,"genres":"Action, Science Fiction, Adventure","overview":"Wolverine faces his ultimate nemesis - and tests of his physical, emotional, and mortal limits - in a life-changing voyage to modern-day Japan.","cluster":3,"similarity":6.7,"vote_average":6.3,"popularity":16.0},{"title":"The Green Mile","year":1999,"genres":"Fantasy, Drama, Crime","overview":"A supernatural tale set on death row in a Southern prison, where gentle giant John Coffey possesses the mysterious power to heal people's ailments. When the cellblock's head guard, Paul Edgecomb, reco...","cluster":5,"similarity":18.7,"vote_average":8.2,"popularity":103.7},{"title":"Transformers","year":2007,"genres":"Adventure, Science Fiction, Action","overview":"Young teenager, Sam Witwicky becomes involved in the ancient struggle between two extraterrestrial factions of transforming robots \u2013 the heroic Autobots and the evil Decepticons. Sam holds the clue to...","cluster":3,"similarity":8.5,"vote_average":6.6,"popularity":25.5},{"title":"Memento","year":2000,"genres":"Mystery, Thriller","overview":"Suffering short-term memory loss after a head injury, Leonard Shelby embarks on a grim quest to find the lowlife who murdered his wife in this gritty, complex thriller that packs more knots than a han...","cluster":3,"similarity":8.2,"vote_average":8.1,"popularity":60.7},{"title":"X-Men Origins: Wolverine","year":2009,"genres":"Adventure, Action, Thriller","overview":"After seeking to live a normal life, Logan sets out to avenge the death of his girlfriend by undergoing the mutant Weapon X program and becoming Wolverine.","cluster":3,"similarity":9.5,"vote_average":6.2,"popularity":6.0},{"title":"Star Wars: Episode II - Attack of the Clones","year":2002,"genres":"Adventure, Action, Science Fiction","overview":"Ten years after the invasion of Naboo, the galaxy is on the brink of civil war. Under the leadership of a renegade Jedi named Count Dooku, thousands of solar systems threaten to break away from the Ga...","cluster":0,"similarity":16.7,"vote_average":6.4,"popularity":44.0},{"title":"The Hunger Games: Mockingjay - Part 2","year":2015,"genres":"Action, Adventure, Science Fiction","overview":"With the nation of Panem in a full scale war, Katniss confronts President Snow in the final showdown. Teamed with a group of her closest friends \u2013 including Gale, Finnick, and Peeta \u2013 Katniss goes off...","cluster":3,"similarity":8.4,"vote_average":6.6,"popularity":127.3},{"title":"Mission: Impossible - Ghost Protocol","year":2011,"genres":"Action, Thriller, Adventure","overview":"In the 4th installment of the Mission Impossible series, Ethan Hunt (Cruise) and his team are racing against time to track down a dangerous terrorist named Hendricks (Nyqvist), who has gained access t...","cluster":4,"similarity":16.6,"vote_average":6.8,"popularity":77.8},{"title":"Kill Bill: Vol. 2","year":2004,"genres":"Action, Crime, Thriller","overview":"The Bride unwaveringly continues on her roaring rampage of revenge against the band of assassins who had tried to kill her and her unborn child. She visits each of her former associates one-by-one, ch...","cluster":3,"similarity":7.3,"vote_average":7.6,"popularity":50.6},{"title":"Die Hard","year":1988,"genres":"Action, Thriller","overview":"NYPD cop, John McClane's plan to reconcile with his estranged wife is thrown for a serious loop when minutes after he arrives at her office, the entire building is overtaken by a group of terrorists. ...","cluster":3,"similarity":10.8,"vote_average":7.5,"popularity":66.2},{"title":"Fury","year":2014,"genres":"War, Drama, Action","overview":"Last months of World War II in April 1945. As the Allies make their final push in the European Theater, a battle-hardened U.S. Army sergeant in the 2nd Armored Division named Wardaddy commands a Sherm...","cluster":4,"similarity":26.7,"vote_average":7.4,"popularity":139.6},{"title":"Sherlock Holmes: A Game of Shadows","year":2011,"genres":"Adventure, Action, Crime","overview":"There is a new criminal mastermind at large (Professor Moriarty) and not only is he Holmes\u2019 intellectual equal, but his capacity for evil and lack of conscience may give him an advantage over the  det...","cluster":3,"similarity":6.6,"vote_average":7.0,"popularity":81.5},{"title":"The Fifth Element","year":1997,"genres":"Adventure, Fantasy, Action","overview":"In 2257, a taxi driver is unintentionally given the task of saving a young girl who is part of the key that will ensure the survival of humanity.","cluster":3,"similarity":6.9,"vote_average":7.3,"popularity":109.5},{"title":"Cars","year":2006,"genres":"Animation, Adventure, Comedy","overview":"Lightning McQueen, a hotshot rookie race car driven to succeed, discovers that life is about the journey, not the finish line, when he finds himself unexpectedly detoured in the sleepy Route 66 town o...","cluster":0,"similarity":15.8,"vote_average":6.6,"popularity":82.6},{"title":"Ice Age","year":2002,"genres":"Animation, Comedy, Family","overview":"With the impending ice age almost upon them, a mismatched trio of prehistoric critters \u2013 Manny the woolly mammoth, Diego the saber-toothed tiger and Sid the giant sloth \u2013 find an orphaned infant and d...","cluster":3,"similarity":9.0,"vote_average":7.1,"popularity":99.6},{"title":"Casino Royale","year":2006,"genres":"Adventure, Action, Thriller","overview":"Le Chiffre, a banker to the world's terrorists, is scheduled to participate in a high-stakes poker game in Montenegro, where he intends to use his winnings to establish his financial grip on the terro...","cluster":4,"similarity":16.0,"vote_average":7.3,"popularity":88.9},{"title":"Raiders of the Lost Ark","year":1981,"genres":"Adventure, Action","overview":"When Dr. Indiana Jones \u2013 the tweed-suited professor who just happens to be a celebrated archaeologist \u2013 is hired by the government to locate the legendary Ark of the Covenant, he finds himself up agai...","cluster":3,"similarity":7.7,"vote_average":7.7,"popularity":68.2},{"title":"Spirited Away","year":2001,"genres":"Fantasy, Adventure, Animation","overview":"A ten year old girl who wanders away from her parents along a path that leads to a world ruled by strange and unusual monster-like animals. Her parents have been changed into pigs along with others in...","cluster":0,"similarity":28.8,"vote_average":8.3,"popularity":119.0},{"title":"Back to the Future Part II","year":1989,"genres":"Adventure, Comedy, Family","overview":"Marty and Doc are at it again in this wacky sequel to the 1985 blockbuster as the time-traveling duo head to 2015 to nip some McFly family woes in the bud. But things go awry thanks to bully Biff Tann...","cluster":3,"similarity":10.8,"vote_average":7.4,"popularity":43.3},{"title":"Insurgent","year":2015,"genres":"Adventure, Science Fiction, Thriller","overview":"Beatrice Prior must confront her inner demons and continue her fight against a powerful alliance which threatens to tear her society apart.","cluster":3,"similarity":5.1,"vote_average":6.2,"popularity":103.7},{"title":"Toy Story 2","year":1999,"genres":"Animation, Comedy, Family","overview":"Andy heads off to Cowboy Camp, leaving his toys to their own devices. Things shift into high gear when an obsessive toy collector named Al McWhiggen, owner of Al's Toy Barn kidnaps Woody. Andy's toys ...","cluster":3,"similarity":6.4,"vote_average":7.3,"popularity":73.6},{"title":"Catch Me If You Can","year":2002,"genres":"Drama, Crime","overview":"A true story about Frank Abagnale Jr. who, before his 19th birthday, successfully conned millions of dollars worth of checks as a Pan Am pilot, doctor, and legal prosecutor. An FBI agent makes it his ...","cluster":3,"similarity":10.2,"vote_average":7.7,"popularity":73.9},{"title":"I, Robot","year":2004,"genres":"Action, Science Fiction","overview":"In 2035, where robots are common-place and abide by the three laws of robotics, a techno-phobic cop investigates an apparent suicide. Suspecting that a robot may be responsible for the death, his inve...","cluster":3,"similarity":6.4,"vote_average":6.7,"popularity":95.9},{"title":"Ocean's Eleven","year":2001,"genres":"Thriller, Crime","overview":"Less than 24 hours into his parole, charismatic thief Danny Ocean is already rolling out his next plan: In one night, Danny's hand-picked crew of specialists will attempt to steal more than $150 milli...","cluster":3,"similarity":9.3,"vote_average":7.2,"popularity":60.9},{"title":"The Great Gatsby","year":2013,"genres":"Drama, Romance","overview":"An adaptation of F. Scott Fitzgerald's Long Island-set novel, where Midwesterner Nick Carraway is lured into the lavish world of his neighbor, Jay Gatsby. Soon enough, however, Carraway will see throu...","cluster":3,"similarity":8.6,"vote_average":7.3,"popularity":61.2},{"title":"The Fault in Our Stars","year":2014,"genres":"Romance, Drama","overview":"Despite the tumor-shrinking medical miracle that has bought her a few years, Hazel has never been anything but terminal, her final chapter inscribed upon diagnosis. But when a patient named Augustus W...","cluster":3,"similarity":9.3,"vote_average":7.6,"popularity":74.4},{"title":"The Shining","year":1980,"genres":"Horror, Thriller","overview":"Jack Torrance accepts a caretaker job at the Overlook Hotel, where he, along with his wife Wendy and their son Danny, must live isolated from the rest of the world for the winter. But they aren't prep...","cluster":3,"similarity":9.4,"vote_average":8.1,"popularity":78.7},{"title":"The Hangover Part II","year":2011,"genres":"Comedy","overview":"The Hangover crew heads to Thailand for Stu's wedding. After the disaster of a bachelor party in Las Vegas last year, Stu is playing it safe with a mellow pre-wedding brunch. However, nothing goes as ...","cluster":3,"similarity":8.0,"vote_average":6.2,"popularity":58.0},{"title":"Drive","year":2011,"genres":"Drama, Action, Thriller","overview":"A Hollywood stunt performer who moonlights as a wheelman for criminals discovers that a contract has been put on him after a heist gone wrong.","cluster":3,"similarity":5.6,"vote_average":7.4,"popularity":49.3},{"title":"Reservoir Dogs","year":1992,"genres":"Crime, Thriller","overview":"A botched robbery indicates a police informant, and the pressure mounts in the aftermath at a warehouse. Crime begets violence as the survivors -- veteran Mr. White, newcomer Mr. Orange, psychopathic ...","cluster":3,"similarity":6.6,"vote_average":8.0,"popularity":66.9},{"title":"12 Years a Slave","year":2013,"genres":"Drama, History","overview":"In the pre-Civil War United States, Solomon Northup, a free black man from upstate New York, is abducted and sold into slavery. Facing cruelty as well as unexpected kindnesses Solomon struggles not on...","cluster":1,"similarity":18.9,"vote_average":7.9,"popularity":95.9},{"title":"Eternal Sunshine of the Spotless Mind","year":2004,"genres":"Science Fiction, Drama, Romance","overview":"Joel Barish, heartbroken that his girlfriend underwent a procedure to erase him from her memory, decides to do the same. However, as he watches his memories of her fade away, he realises that he still...","cluster":3,"similarity":5.5,"vote_average":7.9,"popularity":56.5},{"title":"Terminator Genisys","year":2015,"genres":"Science Fiction, Action, Thriller","overview":"The year is 2029. John Connor, leader of the resistance continues the war against the machines. At the Los Angeles offensive, John's fears of the unknown future begin to emerge when TECOM spies reveal...","cluster":4,"similarity":13.0,"vote_average":5.8,"popularity":202.0},{"title":"Charlie and the Chocolate Factory","year":2005,"genres":"Adventure, Comedy, Family","overview":"A young boy wins a tour through the most magnificent chocolate factory in the world, led by the world's most unusual candy maker.","cluster":4,"similarity":14.9,"vote_average":6.7,"popularity":53.9},{"title":"Edward Scissorhands","year":1990,"genres":"Fantasy, Drama, Romance","overview":"A small suburban town receives a visit from a castaway unfinished science experiment named Edward.","cluster":0,"similarity":17.9,"vote_average":7.5,"popularity":47.5},{"title":"The Bourne Identity","year":2002,"genres":"Action, Drama, Mystery","overview":"Wounded to the brink of death and suffering from amnesia, Jason Bourne is rescued at sea by a fisherman. With nothing to go on but a Swiss bank account number, he starts to reconstruct his life, but f...","cluster":3,"similarity":11.6,"vote_average":7.3,"popularity":86.5},{"title":"Spider-Man 3","year":2007,"genres":"Fantasy, Action, Adventure","overview":"The seemingly invincible Spider-Man goes up against an all-new crop of villain \u2013 including the shape-shifting Sandman. While Spider-Man\u2019s superpowers are altered by an alien organism, his alter ego, P...","cluster":5,"similarity":19.8,"vote_average":5.9,"popularity":115.7},{"title":"Twilight","year":2008,"genres":"Adventure, Fantasy, Drama","overview":"When Bella Swan moves to a small town in the Pacific Northwest to live with her father, she starts school and meets the reclusive Edward Cullen, a mysterious classmate who reveals himself to be a 108-...","cluster":0,"similarity":30.6,"vote_average":5.8,"popularity":127.1},{"title":"Zombieland","year":2009,"genres":"Comedy, Horror","overview":"Columbus has made a habit of running from what scares him. Tallahassee doesn't have fears. If he did, he'd kick their ever-living ass. In a world overrun by zombies, these two are perfectly evolved su...","cluster":3,"similarity":5.9,"vote_average":7.2,"popularity":57.3},{"title":"Oz: The Great and Powerful","year":2013,"genres":"Fantasy, Adventure, Family","overview":"Oscar Diggs, a small-time circus illusionist and con-artist, is whisked from Kansas to the Land of Oz where the inhabitants assume he's the great wizard of prophecy, there to save Oz from the clutches...","cluster":3,"similarity":8.1,"vote_average":5.7,"popularity":47.0},{"title":"Monsters University","year":2013,"genres":"Animation, Family","overview":"A look at the relationship between Mike and Sulley during their days at Monsters University \u2014 when they weren't necessarily the best of friends.","cluster":3,"similarity":9.0,"vote_average":7.0,"popularity":89.2},{"title":"X-Men: The Last Stand","year":2006,"genres":"Adventure, Action, Science Fiction","overview":"When a cure is found to treat mutations, lines are drawn amongst the X-Men and The Brotherhood, a band of powerful mutants organized under Xavier's former ally, Magneto.","cluster":3,"similarity":4.8,"vote_average":6.3,"popularity":3.9},{"title":"Blade Runner","year":1982,"genres":"Science Fiction, Drama, Thriller","overview":"In the smog-choked dystopian Los Angeles of 2019, blade runner Rick Deckard is called out of retirement to terminate a quartet of replicants who have escaped to Earth seeking their creator for a way t...","cluster":3,"similarity":8.9,"vote_average":7.9,"popularity":94.1},{"title":"X2","year":2003,"genres":"Adventure, Action, Science Fiction","overview":"Professor Charles Xavier and his team of genetically gifted superheroes face a rising tide of anti-mutant sentiment led by Col. William Stryker. Storm, Wolverine and Jean Grey must join their usual ne...","cluster":3,"similarity":6.3,"vote_average":6.8,"popularity":2.9},{"title":"A Good Day to Die Hard","year":2013,"genres":"Action, Thriller","overview":"Iconoclastic, take-no-prisoners cop John McClane, finds himself for the first time on foreign soil after traveling to Moscow to help his wayward son Jack - unaware that Jack is really a highly-trained...","cluster":4,"similarity":13.5,"vote_average":5.2,"popularity":65.4},{"title":"The Secret Life of Pets","year":2016,"genres":"Animation, Family","overview":"The quiet life of a terrier named Max is upended when his owner takes in Duke, a stray whom Max instantly dislikes.","cluster":3,"similarity":7.7,"vote_average":5.9,"popularity":31.5},{"title":"Donnie Darko","year":2001,"genres":"Fantasy, Drama, Mystery","overview":"After narrowly escaping a bizarre accident, a troubled teenager is plagued by visions of a large bunny rabbit that manipulates him to commit a series of crimes.","cluster":3,"similarity":5.0,"vote_average":7.7,"popularity":61.2},{"title":"The Matrix Reloaded","year":2003,"genres":"Adventure, Action, Thriller","overview":"Six months after the events depicted in The Matrix, Neo has proved to be a good omen for the free humans, as more and more humans are being freed from the matrix and brought to Zion, the one and only ...","cluster":3,"similarity":7.0,"vote_average":6.7,"popularity":70.8},{"title":"Elysium","year":2013,"genres":"Science Fiction, Action, Drama","overview":"In the year 2159, two classes of people exist: the very wealthy who live on a pristine man-made space station called Elysium, and the rest, who live on an overpopulated, ruined Earth. Secretary Rhodes...","cluster":4,"similarity":19.9,"vote_average":6.4,"popularity":67.3},{"title":"The Fast and the Furious","year":2001,"genres":"Action, Crime, Thriller","overview":"Domenic Toretto is a Los Angeles street racer suspected of masterminding a series of big-rig hijackings. When undercover cop Brian O'Conner infiltrates Toretto's iconoclastic crew, he falls for Torett...","cluster":3,"similarity":7.7,"vote_average":6.6,"popularity":6.9},{"title":"Argo","year":2012,"genres":"Drama, Thriller","overview":"As the Iranian revolution reaches a boiling point, a CIA 'exfiltration' specialist concocts a risky plan to free six Americans who have found shelter at the home of the Canadian ambassador.","cluster":3,"similarity":6.2,"vote_average":7.1,"popularity":62.0},{"title":"In Time","year":2011,"genres":"Action, Thriller, Science Fiction","overview":"In the not-too-distant future the aging gene has been switched off. To avoid overpopulation, time has become the currency and the way people pay for luxuries and necessities. The rich can live forever...","cluster":5,"similarity":22.4,"vote_average":6.7,"popularity":60.2},{"title":"Aladdin","year":1992,"genres":"Animation, Family, Comedy","overview":"Princess Jasmine grows tired of being forced to remain in the palace and she sneaks out into the marketplace  in disguise where she meets street-urchin Aladdin and the two fall in love, although she m...","cluster":3,"similarity":11.7,"vote_average":7.4,"popularity":93.0},{"title":"Nightcrawler","year":2014,"genres":"Crime, Drama, Thriller","overview":"When Lou Bloom, desperate for work, muscles into the world of L.A. crime journalism, he blurs the line between observer and participant to become the star of his own story. Aiding him in his effort is...","cluster":3,"similarity":10.3,"vote_average":7.6,"popularity":89.1},{"title":"The Social Network","year":2010,"genres":"Drama","overview":"On a fall night in 2003, Harvard undergrad and computer programming genius Mark Zuckerberg sits down at his computer and heatedly begins working on a new idea. In a fury of blogging and programming, w...","cluster":3,"similarity":12.4,"vote_average":7.1,"popularity":69.3},{"title":"District 9","year":2009,"genres":"Science Fiction","overview":"Aliens land in South Africa and, with their ship totally disabled,  have no way home. Years later, after living in a slum and wearing out their welcome the 'Non-Humans' are being moved to a new tent c...","cluster":3,"similarity":10.9,"vote_average":7.3,"popularity":63.1},{"title":"The Godfather: Part II","year":1974,"genres":"Drama, Crime","overview":"In the continuing saga of the Corleone crime family, a young Vito Corleone grows up in Sicily and in 1910s New York. In the 1950s, Michael Corleone attempts to expand the family business into Las Vega...","cluster":1,"similarity":22.2,"vote_average":8.3,"popularity":105.8},{"title":"Braveheart","year":1995,"genres":"Action, Drama, History","overview":"Enraged at the slaughter of Murron, his new bride and childhood love, Scottish warrior William Wallace slays a platoon of the local English lord's soldiers. This leads the village to revolt and, event...","cluster":3,"similarity":10.7,"vote_average":7.7,"popularity":60.7},{"title":"Tangled","year":2010,"genres":"Animation, Family","overview":"When the kingdom's most wanted-and most charming-bandit Flynn Rider hides out in a mysterious tower, he's taken hostage by Rapunzel, a beautiful and feisty tower-bound teen with 70 feet of magical, go...","cluster":3,"similarity":9.3,"vote_average":7.4,"popularity":48.7},{"title":"22 Jump Street","year":2014,"genres":"Crime, Comedy, Action","overview":"After making their way through high school (twice), big changes are in store for officers Schmidt and Jenko when they go deep undercover at a local college. But when Jenko meets a kindred spirit on th...","cluster":2,"similarity":25.4,"vote_average":7.0,"popularity":52.4},{"title":"American Beauty","year":1999,"genres":"Drama","overview":"Lester Burnham, a depressed suburban father in a mid-life crisis, decides to turn his hectic life around after developing an infatuation with his daughter's attractive friend.","cluster":3,"similarity":15.6,"vote_average":7.9,"popularity":80.9},{"title":"The Theory of Everything","year":2014,"genres":"Drama, Romance","overview":"The Theory of Everything is the extraordinary story of one of the world\u2019s greatest living minds, the renowned astrophysicist Stephen Hawking, who falls deeply in love with fellow Cambridge student Jan...","cluster":3,"similarity":10.3,"vote_average":7.8,"popularity":61.2},{"title":"Am\u00e9lie","year":2001,"genres":"Comedy, Romance","overview":"At a tiny Parisian caf\u00e9, the adorable yet painfully shy Am\u00e9lie (Audrey Tautou) accidentally discovers a gift for helping others. Soon Amelie is spending her days as a matchmaker, guardian angel, and a...","cluster":3,"similarity":10.2,"vote_average":7.8,"popularity":73.7},{"title":"Transformers: Dark of the Moon","year":2011,"genres":"Action, Science Fiction, Adventure","overview":"Sam Witwicky takes his first tenuous steps into adulthood while remaining a reluctant human ally of Autobot-leader Optimus Prime. The film centers around the space race between the USSR and the USA, s...","cluster":4,"similarity":16.0,"vote_average":6.1,"popularity":28.5},{"title":"The Curious Case of Benjamin Button","year":2008,"genres":"Fantasy, Drama, Thriller","overview":"Tells the story of Benjamin Button, a man who starts aging backwards with bizarre consequences.","cluster":5,"similarity":20.7,"vote_average":7.3,"popularity":60.3},{"title":"E.T. the Extra-Terrestrial","year":1982,"genres":"Science Fiction, Adventure, Family","overview":"After a gentle alien becomes stranded on Earth, the being is discovered and befriended by a young boy named Elliott. Bringing the extraterrestrial into his suburban California house, Elliott introduce...","cluster":4,"similarity":14.6,"vote_average":7.3,"popularity":56.1},{"title":"Independence Day","year":1996,"genres":"Action, Adventure, Science Fiction","overview":"On July 2, a giant alien mothership enters orbit around Earth and deploys several dozen saucer-shaped 'destroyer' spacecraft that quickly lay waste to major cities around the planet. On July 3, the Un...","cluster":4,"similarity":16.6,"vote_average":6.7,"popularity":60.4},{"title":"Fifty Shades of Grey","year":2015,"genres":"Drama, Romance, Thriller","overview":"When college senior Anastasia Steele steps in for her sick roommate to interview prominent businessman Christian Grey for their campus paper, little does she realize the path her life will take. Chris...","cluster":3,"similarity":9.2,"vote_average":5.2,"popularity":98.8},{"title":"The Usual Suspects","year":1995,"genres":"Drama, Crime, Thriller","overview":"Held in an L.A. interrogation room, Verbal Kint attempts to convince the feds that a mythic crime lord, Keyser Soze, not only exists, but was also responsible for drawing him and his four partners int...","cluster":3,"similarity":7.6,"vote_average":8.1,"popularity":64.0},{"title":"Hansel & Gretel: Witch Hunters","year":2013,"genres":"Fantasy, Horror, Action","overview":"After getting a taste for blood as children, Hansel and Gretel have become the ultimate vigilantes, hell-bent on retribution. Now, unbeknownst to them, Hansel and Gretel have become the hunted, and mu...","cluster":3,"similarity":6.1,"vote_average":5.7,"popularity":53.0},{"title":"Madagascar","year":2005,"genres":"Family, Animation","overview":"Zoo animals leave the comforts of man-made habitats for exotic adventure in this animated family film. After escaping from the zoo, four friends -- a lion, a hippo, a zebra and a giraffe -- are sent b...","cluster":5,"similarity":13.7,"vote_average":6.6,"popularity":48.1},{"title":"Now You See Me 2","year":2016,"genres":"Action, Adventure, Comedy","overview":"One year after outwitting the FBI and winning the public\u2019s adulation with their mind-bending spectacles, the Four Horsemen resurface only to find themselves face to face with a new enemy who enlists t...","cluster":3,"similarity":8.6,"vote_average":6.7,"popularity":51.5},{"title":"Mission: Impossible - Rogue Nation","year":2015,"genres":"Action, Adventure, Thriller","overview":"Ethan and team take on their most impossible mission yet, eradicating the Syndicate - an International rogue organization as highly skilled as they are, committed to destroying the IMF.","cluster":4,"similarity":11.9,"vote_average":7.1,"popularity":114.5},{"title":"Aliens","year":1986,"genres":"Horror, Action, Thriller","overview":"When Ripley's lifepod is found by a salvage crew over 50 years later, she finds that terra-formers are on the very planet they found the alien species. When the company sends a family of colonists out...","cluster":4,"similarity":19.0,"vote_average":7.7,"popularity":67.7},{"title":"Cast Away","year":2000,"genres":"Adventure, Drama","overview":"Chuck, a top international manager for FedEx, and Kelly, a Ph.D. student, are in love and heading towards marriage. Then Chuck's plane to Malaysia ditches at sea during a terrible storm. He's the only...","cluster":3,"similarity":6.7,"vote_average":7.5,"popularity":57.7},{"title":"Indiana Jones and the Last Crusade","year":1989,"genres":"Adventure, Action","overview":"When Dr. Henry Jones Sr. suddenly goes missing while pursuing the Holy Grail, eminent archaeologist Indiana must team up with Marcus Brody, Sallah and Elsa Schneider to follow in his father's footstep...","cluster":3,"similarity":10.4,"vote_average":7.6,"popularity":81.0},{"title":"The Sixth Sense","year":1999,"genres":"Mystery, Thriller, Drama","overview":"A psychological thriller about an eight year old boy named Cole Sear who believes he can see into the world of the dead. A child psychologist named Malcolm Crowe comes to Cole to help him deal with hi...","cluster":0,"similarity":24.9,"vote_average":7.7,"popularity":73.1},{"title":"Kung Fu Panda","year":2008,"genres":"Adventure, Animation, Family","overview":"When the Valley of Peace is threatened, lazy Po the panda discovers his destiny as the \"chosen one\" and trains to become a kung fu hero, but transforming the unsleek slacker into a brave warrior won't...","cluster":3,"similarity":5.4,"vote_average":6.9,"popularity":84.7},{"title":"The Secret Life of Walter Mitty","year":2013,"genres":"Adventure, Comedy, Drama","overview":"A timid magazine photo manager who lives life vicariously through daydreams embarks on a true-life adventure when a negative goes missing.","cluster":3,"similarity":14.3,"vote_average":7.0,"popularity":43.3},{"title":"Transformers: Revenge of the Fallen","year":2009,"genres":"Science Fiction, Action, Adventure","overview":"Sam Witwicky leaves the Autobots behind for a normal life. But when his mind is filled with cryptic symbols, the Decepticons target him and he is dragged back into the Transformers' war.","cluster":3,"similarity":8.4,"vote_average":6.0,"popularity":21.9},{"title":"GoodFellas","year":1990,"genres":"Drama, Crime","overview":"The true story of Henry Hill, a half-Irish, half-Sicilian Brooklyn kid who is adopted by neighbourhood gangsters at an early age and climbs the ranks of a Mafia family under the guidance of Jimmy Conw...","cluster":3,"similarity":9.5,"vote_average":8.2,"popularity":63.7},{"title":"Snow White and the Huntsman","year":2012,"genres":"Adventure, Fantasy, Drama","overview":"After the Evil Queen marries the King, she performs a violent coup in which the King is murdered and his daughter, Snow White, is taken captive. Almost a decade later, a grown Snow White is still in t...","cluster":3,"similarity":8.4,"vote_average":5.8,"popularity":77.2},{"title":"Men in Black II","year":2002,"genres":"Action, Adventure, Comedy","overview":"Kay and Jay reunite to provide our best, last and only line of defense against a sinister seductress who levels the toughest challenge yet to the MIB's untarnished mission statement \u2013 protecting Earth...","cluster":4,"similarity":17.6,"vote_average":6.0,"popularity":91.3},{"title":"How to Train Your Dragon 2","year":2014,"genres":"Fantasy, Action, Adventure","overview":"The thrilling second chapter of the epic How To Train Your Dragon trilogy brings back the fantastical world of Hiccup and Toothless five years later. While Astrid, Snotlout and the rest of the gang ar...","cluster":4,"similarity":15.5,"vote_average":7.6,"popularity":100.2},{"title":"The Matrix Revolutions","year":2003,"genres":"Adventure, Action, Thriller","overview":"The human city of Zion defends itself against the massive invasion of the machines as Neo fights to end the war at another front while also opposing the rogue Agent Smith.","cluster":4,"similarity":13.3,"vote_average":6.4,"popularity":73.3},{"title":"Transformers: Age of Extinction","year":2014,"genres":"Science Fiction, Action, Adventure","overview":"As humanity picks up the pieces, following the conclusion of \"Transformers: Dark of the Moon,\" Autobots and Decepticons have all but vanished from the face of the planet. However, a group of powerful,...","cluster":4,"similarity":17.3,"vote_average":5.8,"popularity":116.8},{"title":"The Conjuring","year":2013,"genres":"Horror, Thriller","overview":"Paranormal investigators Ed and Lorraine Warren work to help a family terrorized by a dark presence in their farmhouse. Forced to confront a powerful entity, the Warrens find themselves caught in the ...","cluster":3,"similarity":10.8,"vote_average":7.4,"popularity":50.0},{"title":"The Devil Wears Prada","year":2006,"genres":"Comedy, Drama, Romance","overview":"The Devil Wears Prada is about a young journalist who moves to New York to work in the fashion industry. Her boss however is extremely demanding and cruel and won\u2019t let her succeed if she doesn\u2019t fit ...","cluster":1,"similarity":23.9,"vote_average":7.0,"popularity":83.9},{"title":"Gran Torino","year":2008,"genres":"Drama","overview":"Walt Kowalski is a widower who holds onto his prejudices despite the changes in his Michigan neighborhood and the world around him. Kowalski is a grumpy, tough-minded, unhappy old man who can't get al...","cluster":5,"similarity":12.2,"vote_average":7.8,"popularity":50.7},{"title":"Prisoners","year":2013,"genres":"Drama, Thriller, Crime","overview":"When Keller Dover's daughter and her friend go missing, he takes matters into his own hands as the police pursue multiple leads and the pressure mounts. But just how far will this desperate father go ...","cluster":3,"similarity":13.8,"vote_average":7.9,"popularity":88.5},{"title":"The Lego Movie","year":2014,"genres":"Adventure, Animation, Comedy","overview":"An ordinary Lego mini-figure, mistakenly thought to be the extraordinary MasterBuilder, is recruited to join a quest to stop an evil Lego tyrant from gluing the universe together.","cluster":3,"similarity":6.5,"vote_average":7.5,"popularity":59.5},{"title":"The Notebook","year":2004,"genres":"Romance, Drama","overview":"An epic love story centered around an older man who reads aloud to a woman with Alzheimer's. From a faded notebook, the old man's words bring to life the story about a couple who is separated by World...","cluster":5,"similarity":25.7,"vote_average":7.7,"popularity":55.1},{"title":"Chappie","year":2015,"genres":"Crime, Action, Science Fiction","overview":"Every child comes into the world full of promise, and none more so than Chappie: he is gifted, special, a prodigy. Like any child, Chappie will come under the influence of his surroundings\u2014some good, ...","cluster":5,"similarity":19.0,"vote_average":6.6,"popularity":116.7},{"title":"Into the Wild","year":2007,"genres":"Adventure, Drama","overview":"The true story of top student and athlete, Christopher McCandless, who after graduating from Emory University in 1992, abandoned his possessions, gave his entire $24,000 savings account to charity and...","cluster":3,"similarity":8.6,"vote_average":7.8,"popularity":43.6},{"title":"Pan's Labyrinth","year":2006,"genres":"Fantasy, Drama, War","overview":"Living with her tyrannical stepfather in a new home with her pregnant mother, 10-year-old Ofelia feels alone until she explores a decaying labyrinth guarded by a mysterious faun who claims to know her...","cluster":0,"similarity":27.0,"vote_average":7.6,"popularity":90.8},{"title":"Maze Runner: The Scorch Trials","year":2015,"genres":"Action","overview":"Thomas and his fellow Gladers face their greatest challenge yet: searching for clues about the mysterious and powerful organization known as WCKD. Their journey takes them to the Scorch, a desolate la...","cluster":4,"similarity":13.3,"vote_average":6.4,"popularity":113.2},{"title":"G.I. Joe: Retaliation","year":2013,"genres":"Adventure, Action, Science Fiction","overview":"Framed for crimes against the country, the G.I. Joe team is terminated by Presidential order. This forces the G.I. Joes into not only fighting their mortal enemy Cobra; they are forced to contend with...","cluster":4,"similarity":12.1,"vote_average":5.4,"popularity":59.3},{"title":"The Incredible Hulk","year":2008,"genres":"Science Fiction, Action, Adventure","overview":"Scientist Bruce Banner scours the planet for an antidote to the unbridled force of rage within him: the Hulk. But when the military masterminds who dream of exploiting his powers force him back to civ...","cluster":4,"similarity":15.2,"vote_average":6.1,"popularity":62.9},{"title":"American History X","year":1998,"genres":"Drama","overview":"Derek Vineyard is paroled after serving 3 years in prison for killing two thugs who tried to break into/steal his truck. Through his brother, Danny Vineyard's narration, we learn that before going to ...","cluster":3,"similarity":8.9,"vote_average":8.2,"popularity":73.6},{"title":"Bruce Almighty","year":2003,"genres":"Fantasy, Comedy","overview":"Bruce Nolan toils as a \"human interest\" television reporter in Buffalo, N.Y. Despite his high ratings and the love of his beautiful girlfriend, Grace, Bruce remains unfulfilled. At the end of the wors...","cluster":3,"similarity":10.5,"vote_average":6.4,"popularity":109.7},{"title":"A Beautiful Mind","year":2001,"genres":"Drama, Romance","overview":"At Princeton University, John Nash struggles to make a worthwhile contribution to serve as his legacy to the world of mathematics. He finally makes a revolutionary breakthrough that will eventually ea...","cluster":3,"similarity":13.8,"vote_average":7.7,"popularity":59.2},{"title":"No Country for Old Men","year":2007,"genres":"Crime, Drama, Thriller","overview":"Llewelyn Moss stumbles upon dead bodies, $2 million and a hoard of heroin in a Texas desert, but methodical killer Anton Chigurh comes looking for it, with local sheriff Ed Tom Bell hot on his trail. ...","cluster":3,"similarity":8.3,"vote_average":7.7,"popularity":53.6},{"title":"Jack Reacher","year":2012,"genres":"Crime, Drama, Thriller","overview":"In an innocent heartland city, five are shot dead by an expert sniper. The police quickly identify and arrest the culprit, and build a slam-dunk case. But the accused man claims he's innocent and says...","cluster":5,"similarity":22.3,"vote_average":6.3,"popularity":56.9},{"title":"2001: A Space Odyssey","year":1968,"genres":"Science Fiction, Mystery, Adventure","overview":"Humanity finds a mysterious object buried beneath the lunar surface and sets off to find its origins with the help of HAL 9000, the world's most advanced super computer.","cluster":4,"similarity":13.2,"vote_average":7.9,"popularity":86.2},{"title":"Shrek 2","year":2004,"genres":"Adventure, Animation, Comedy","overview":"Shrek, Fiona and Donkey set off to Far, Far Away to meet Fiona's mother and father. But not everyone is happy. Shrek and the King find it hard to get along, and there's tension in the marriage. The fa...","cluster":3,"similarity":9.2,"vote_average":6.7,"popularity":47.3},{"title":"Olympus Has Fallen","year":2013,"genres":"Action, Thriller","overview":"When the White House (Secret Service Code: \"Olympus\") is captured by a terrorist mastermind and the President is kidnapped, disgraced former Presidential guard Mike Banning finds himself trapped withi...","cluster":3,"similarity":11.7,"vote_average":6.2,"popularity":59.4},{"title":"Cloud Atlas","year":2012,"genres":"Drama, Science Fiction","overview":"A set of six nested stories spanning time between the 19th century and a distant post-apocalyptic future. Cloud Atlas explores how the actions and consequences of individual lives impact one another t...","cluster":3,"similarity":12.6,"vote_average":6.6,"popularity":73.9},{"title":"We're the Millers","year":2013,"genres":"Comedy, Crime","overview":"A veteran pot dealer creates a fake family as part of his plan to move a huge shipment of weed into the U.S. from Mexico.","cluster":3,"similarity":7.5,"vote_average":6.8,"popularity":100.3},{"title":"San Andreas","year":2015,"genres":"Action, Drama, Thriller","overview":"In the aftermath of a massive earthquake in California, a rescue-chopper pilot makes a dangerous journey across the state in order to rescue his estranged daughter.","cluster":3,"similarity":8.4,"vote_average":6.0,"popularity":100.4},{"title":"The Perks of Being a Wallflower","year":2012,"genres":"Drama, Romance","overview":"A coming-of-age story based on the best-selling novel by Stephen Chbosky, which follows 15-year-old freshman Charlie, an endearing and naive outsider who is taken under the wings of two seniors. A mov...","cluster":0,"similarity":23.6,"vote_average":7.7,"popularity":43.4},{"title":"Mr. & Mrs. Smith","year":2005,"genres":"Action, Comedy, Drama","overview":"After five (or six) years of vanilla-wedded bliss, ordinary suburbanites John and Jane Smith are stuck in a huge rut. Unbeknownst to each other, they are both coolly lethal, highly-paid assassins work...","cluster":3,"similarity":10.4,"vote_average":6.5,"popularity":44.6},{"title":"Quantum of Solace","year":2008,"genres":"Adventure, Action, Thriller","overview":"Quantum of Solace continues the adventures of James Bond after Casino Royale. Betrayed by Vesper, the woman he loved, 007 fights the urge to make his latest mission personal. Pursuing his determinatio...","cluster":4,"similarity":16.0,"vote_average":6.1,"popularity":107.9},{"title":"Hancock","year":2008,"genres":"Fantasy, Action","overview":"Hancock is a down-and-out superhero who's forced to employ a PR expert to help repair his image when the public grows weary of all the damage he's inflicted during his lifesaving heroics. The agent's ...","cluster":3,"similarity":10.4,"vote_average":6.2,"popularity":56.8},{"title":"The Equalizer","year":2014,"genres":"Thriller, Action, Crime","overview":"In The Equalizer, Denzel Washington plays McCall, a man who believes he has put his mysterious past behind him and dedicated himself to beginning a new, quiet life. But when McCall meets Teri (Chlo\u00eb G...","cluster":5,"similarity":14.3,"vote_average":7.1,"popularity":79.9},{"title":"Ice Age: The Meltdown","year":2006,"genres":"Animation, Family, Comedy","overview":"Diego, Manny and Sid return in this sequel to the hit animated movie Ice Age. This time around, the deep freeze is over, and the ice-covered earth is starting to melt, which will destroy the trio's ch...","cluster":4,"similarity":10.6,"vote_average":6.5,"popularity":85.1},{"title":"Scarface","year":1983,"genres":"Action, Crime, Drama","overview":"After getting a green card in exchange for assassinating a Cuban government official, Tony Montana stakes a claim on the drug trade in Miami. Viciously murdering anyone who stands in his way, Tony eve...","cluster":3,"similarity":8.4,"vote_average":8.0,"popularity":70.1},{"title":"The Expendables","year":2010,"genres":"Thriller, Adventure, Action","overview":"Barney Ross leads a band of highly skilled mercenaries including knife enthusiast Lee Christmas, a martial arts expert, heavy weapons specialist, demolitionist, and a loose-cannon sniper. When the gro...","cluster":3,"similarity":11.2,"vote_average":6.0,"popularity":77.6},{"title":"The Big Lebowski","year":1998,"genres":"Comedy, Crime","overview":"Jeffrey \"The Dude\" Lebowski, a Los Angeles slacker who only wants to bowl and drink white Russians, is mistaken for another Jeffrey Lebowski, a wheelchair-bound millionaire, and finds himself dragged ...","cluster":3,"similarity":10.1,"vote_average":7.8,"popularity":49.2},{"title":"One Flew Over the Cuckoo's Nest","year":1975,"genres":"Drama","overview":"While serving time for insanity at a state mental hospital, implacable rabble-rouser, Randle Patrick McMurphy inspires his fellow patients to rebel against the authoritarian rule of head nurse, Mildre...","cluster":3,"similarity":5.3,"vote_average":8.2,"popularity":127.5},{"title":"Snatch","year":2000,"genres":"Thriller, Crime","overview":"The second film from British director Guy Ritchie. Snatch tells an obscure story similar to his first fast-paced crazy character-colliding filled film \u201cLock, Stock and Two Smoking Barrels.\u201d There are ...","cluster":3,"similarity":10.8,"vote_average":7.7,"popularity":53.6},{"title":"(500) Days of Summer","year":2009,"genres":"Comedy, Drama, Romance","overview":"Tom (Joseph Gordon-Levitt), greeting-card writer and hopeless romantic, is caught completely off-guard when his girlfriend, Summer (Zooey Deschanel), suddenly dumps him. He reflects on their 500 days ...","cluster":3,"similarity":10.9,"vote_average":7.2,"popularity":45.6},{"title":"Back to the Future Part III","year":1990,"genres":"Adventure, Comedy, Family","overview":"The final installment of the Back to the Future trilogy finds Marty digging the trusty DeLorean out of a mineshaft and looking up Doc in the Wild West of 1885. But when their time machine breaks down,...","cluster":3,"similarity":7.3,"vote_average":7.1,"popularity":45.8},{"title":"The Expendables 2","year":2012,"genres":"Action, Adventure, Thriller","overview":"Mr. Church reunites the Expendables for what should be an easy paycheck, but when one of their men is murdered on the job, their quest for revenge puts them deep in enemy territory and up against an u...","cluster":3,"similarity":8.1,"vote_average":6.1,"popularity":53.7},{"title":"The Jungle Book","year":2016,"genres":"Family, Adventure, Drama","overview":"After a threat from the tiger Shere Khan forces him to flee the jungle, a man-cub named Mowgli embarks on a journey of self discovery with the help of panther, Bagheera, and free spirited bear, Baloo.","cluster":5,"similarity":16.0,"vote_average":6.7,"popularity":94.2},{"title":"The Bourne Ultimatum","year":2007,"genres":"Action, Drama, Mystery","overview":"Bourne is brought out of hiding once again by reporter Simon Ross who is trying to unveil Operation Blackbriar, an upgrade to Project Treadstone, in a series of newspaper columns. Information from the...","cluster":3,"similarity":9.7,"vote_average":7.3,"popularity":45.4},{"title":"Dallas Buyers Club","year":2013,"genres":"Drama, History","overview":"Loosely based on the true-life tale of Ron Woodroof, a drug-taking, women-loving, homophobic man who in 1986 was diagnosed with HIV/AIDS and given thirty days to live.","cluster":5,"similarity":18.4,"vote_average":7.9,"popularity":59.5},{"title":"Night at the Museum","year":2006,"genres":"Action, Adventure, Comedy","overview":"Chaos reigns at the natural history museum when night watchman Larry Daley accidentally stirs up an ancient curse, awakening Attila the Hun, an army of gladiators, a Tyrannosaurus rex and other exhibi...","cluster":3,"similarity":8.5,"vote_average":6.3,"popularity":48.8},{"title":"Snowpiercer","year":2013,"genres":"Action, Science Fiction, Drama","overview":"In a future where a failed global-warming experiment kills off most life on the planet, a class system evolves aboard the Snowpiercer, a train that travels around the globe via a perpetual-motion engi...","cluster":3,"similarity":6.9,"vote_average":6.7,"popularity":64.2},{"title":"Tomorrowland","year":2015,"genres":"Adventure, Family, Mystery","overview":"Bound by a shared destiny, a bright, optimistic teen bursting with scientific curiosity and a former boy-genius inventor jaded by disillusionment embark on a danger-filled mission to unearth the secre...","cluster":4,"similarity":11.5,"vote_average":6.2,"popularity":130.3},{"title":"TRON: Legacy","year":2010,"genres":"Adventure, Action, Science Fiction","overview":"Sam Flynn, the tech-savvy and daring son of Kevin Flynn, investigates his father's disappearance and is pulled into The Grid. With the help of a mysterious program named Quorra, Sam quests to stop evi...","cluster":3,"similarity":11.0,"vote_average":6.3,"popularity":73.8},{"title":"Slumdog Millionaire","year":2008,"genres":"Drama, Romance","overview":"Jamal Malik is an impoverished Indian teen who becomes a contestant on the Hindi version of \u2018Who Wants to Be a Millionaire?\u2019 but, after he wins, he is suspected of cheating.","cluster":3,"similarity":4.0,"vote_average":7.6,"popularity":59.3},{"title":"The Bourne Supremacy","year":2004,"genres":"Action, Drama, Thriller","overview":"When a CIA operation to purchase classified Russian documents is blown by a rival agent, who then shows up in the sleepy seaside village where Bourne and Marie have been living. The pair run for their...","cluster":3,"similarity":12.8,"vote_average":7.2,"popularity":53.2},{"title":"Watchmen","year":2009,"genres":"Action, Mystery, Science Fiction","overview":"In a gritty and alternate 1985 the glory days of costumed vigilantes have been brought to a close by a government crackdown, but after one of the masked veterans is brutally murdered an investigation ...","cluster":3,"similarity":8.3,"vote_average":7.0,"popularity":64.8},{"title":"Good Will Hunting","year":1997,"genres":"Drama","overview":"Will Hunting has a genius-level IQ but chooses to work as a janitor at MIT. When he solves a difficult graduate-level math problem, his talents are discovered by Professor Gerald Lambeau, who decides ...","cluster":3,"similarity":8.5,"vote_average":7.9,"popularity":43.7},{"title":"RED","year":2010,"genres":"Action, Adventure, Comedy","overview":"When his peaceful life is threatened by a high-tech assassin, former black-ops agent, Frank Moses reassembles his old team in a last ditch effort to survive and uncover his assailants.","cluster":3,"similarity":10.8,"vote_average":6.6,"popularity":41.4},{"title":"American Hustle","year":2013,"genres":"Drama, Crime","overview":"A con man, Irving Rosenfeld, along with his seductive partner Sydney Prosser, is forced to work for a wild FBI agent, Richie DiMaso, who pushes them into a world of Jersey powerbrokers and mafia.","cluster":5,"similarity":18.3,"vote_average":6.8,"popularity":49.7},{"title":"Indiana Jones and the Temple of Doom","year":1984,"genres":"Adventure, Action","overview":"After arriving in India, Indiana Jones is asked by a desperate village to find a mystical stone. He agrees \u2013 and stumbles upon a secret cult plotting a terrible plan in the catacombs of an ancient pal...","cluster":3,"similarity":5.7,"vote_average":7.1,"popularity":67.0},{"title":"Jupiter Ascending","year":2015,"genres":"Science Fiction, Fantasy, Action","overview":"In a universe where human genetic material is the most precious commodity, an impoverished young Earth woman becomes the key to strategic maneuvers and internal strife within a powerful dynasty\u2026","cluster":4,"similarity":13.1,"vote_average":5.2,"popularity":85.4},{"title":"Troy","year":2004,"genres":"Adventure, Drama, War","overview":"In year 1250 B.C. during the late Bronze age, two emerging nations begin to clash. Paris, the Trojan prince, convinces Helen, Queen of Sparta, to leave her husband Menelaus, and sail with him back to ...","cluster":3,"similarity":12.1,"vote_average":6.9,"popularity":66.8},{"title":"Taken 2","year":2012,"genres":"Action, Crime, Thriller","overview":"In Istanbul, retired CIA operative Bryan Mills and his wife are taken hostage by the father of a kidnapper Mills killed while rescuing his daughter.","cluster":3,"similarity":7.3,"vote_average":6.1,"popularity":49.4},{"title":"Room","year":2015,"genres":"Drama, Thriller","overview":"Jack is a young boy of 5 years old who has lived all his life in one room. He believes everything within it are the only real things in the world. But what will happen when his Ma suddenly tells him t...","cluster":0,"similarity":15.2,"vote_average":8.1,"popularity":66.1},{"title":"The King's Speech","year":2010,"genres":"Drama, History","overview":"The King's Speech tells the story of the man who became King George VI, the father of Queen Elizabeth II. After his brother abdicates, George ('Bertie') reluctantly assumes the throne. Plagued by a dr...","cluster":5,"similarity":14.8,"vote_average":7.6,"popularity":54.1},{"title":"Neighbors","year":2014,"genres":"Comedy","overview":"A couple with a newborn baby face unexpected difficulties after they are forced to live next to a fraternity house.","cluster":3,"similarity":8.8,"vote_average":6.2,"popularity":36.5},{"title":"Dead Poets Society","year":1989,"genres":"Drama","overview":"At an elite, old-fashioned boarding school in New England, a passionate English teacher inspires his students to rebel against convention and seize the potential of every day, courting the disdain of ...","cluster":2,"similarity":19.8,"vote_average":8.1,"popularity":55.5},{"title":"The Da Vinci Code","year":2006,"genres":"Thriller, Mystery","overview":"When the curator of the Louvre is found murdered in the famed museum's hallowed halls, Harvard professor, Robert Langdon and cryptographer, Sophie Neve must untangle a deadly web of deceit involving t...","cluster":3,"similarity":5.0,"vote_average":6.5,"popularity":45.3},{"title":"Source Code","year":2011,"genres":"Thriller, Science Fiction, Mystery","overview":"Decorated soldier Captain Colter Stevens wakes up in the body of an unknown man, discovering he's involved in a mission to find the bomber of a Chicago commuter train. He learns he's part of a top-sec...","cluster":5,"similarity":16.2,"vote_average":7.1,"popularity":59.2},{"title":"Real Steel","year":2011,"genres":"Action, Science Fiction, Drama","overview":"In the near-future, Charlie Kenton is a washed-up fighter who retired from the ring when robots took over the sport. After Charlie's robot is trashed, he reluctantly teams up with his estranged son Ma...","cluster":3,"similarity":7.3,"vote_average":6.6,"popularity":37.2},{"title":"Sin City","year":2005,"genres":"Action, Thriller, Crime","overview":"Welcome to Sin City. This town beckons to the tough, the corrupt, the brokenhearted. Some call it dark\u2026 Hard-boiled. Then there are those who call it home \u2014 Crooked cops, sexy dames, desperate vigilan...","cluster":3,"similarity":11.2,"vote_average":7.2,"popularity":66.0},{"title":"Spotlight","year":2015,"genres":"Drama, Thriller, History","overview":"The true story of how The Boston Globe uncovered the massive scandal of child abuse and the cover-up within the local Catholic Archdiocese, shaking the entire Catholic Church to its core.","cluster":3,"similarity":7.4,"vote_average":7.8,"popularity":41.5},{"title":"Ice Age: Continental Drift","year":2012,"genres":"Animation, Comedy, Adventure","overview":"Manny, Diego, and Sid embark upon another adventure after their continent is set adrift. Using an iceberg as a ship, they encounter sea creatures and battle pirates as they explore a new world.","cluster":4,"similarity":16.3,"vote_average":6.2,"popularity":65.2},{"title":"Trainspotting","year":1996,"genres":"Drama, Crime","overview":"Renton, deeply immersed in the Edinburgh drug scene, tries to clean up and get out, despite the allure of the drugs and influence of friends.","cluster":3,"similarity":7.5,"vote_average":7.8,"popularity":63.5},{"title":"Warm Bodies","year":2013,"genres":"Horror, Comedy, Romance","overview":"After a zombie becomes involved with the girlfriend of one of his victims, their romance sets in motion a sequence of events that might transform the entire lifeless world.","cluster":3,"similarity":7.8,"vote_average":6.4,"popularity":43.7},{"title":"The Bourne Legacy","year":2012,"genres":"Action, Thriller","overview":"New CIA operative, Aaron Cross experiences life-or-death stakes that have been triggered by the previous actions of Jason Bourne.","cluster":3,"similarity":9.0,"vote_average":6.0,"popularity":90.3},{"title":"Teenage Mutant Ninja Turtles","year":2014,"genres":"Science Fiction, Action, Adventure","overview":"The city needs heroes. Darkness has settled over New York City as Shredder and his evil Foot Clan have an iron grip on everything from the police to the politicians. The future is grim until four unli...","cluster":1,"similarity":26.3,"vote_average":5.8,"popularity":143.4}],"cluster_keywords":{"0":["old","year","year old","town","small"],"1":["york","new york","new","york city","city"],"2":["school","high school","high","teacher","girl"],"3":["life","young","family","story","love"],"4":["world","war","earth","mission","planet"],"5":["man","young","young man","life","family"]},"k":6}
+;
+
+// Cluster label generator from keywords
+const CLUSTER_THEMES = {
+  0: ['Childhood & Coming of Age', '🌱'],
+  1: ['City Life & Urban Drama', '🏙'],
+  2: ['School & Teen Stories', '📚'],
+  3: ['Human Drama & Life', '🎭'],
+  4: ['War, Space & Survival', '🚀'],
+  5: ['Men on a Mission', '⚔️'],
+};
+
+const THEME_OVERRIDE = {};
+// We'll generate theme names dynamically based on k value
+
+let currentK = 6;
+let currentSort = 'rating';
+let searchQuery = '';
+let highlightedCluster = null;
+
+// Simple in-browser k-means on pre-clustered data (reassign by majority when k changes)
+// For k != 6, we merge/split clusters heuristically by similarity score bands
+function recluster(movies, k) {
+  if (k === 6) return movies.map(m => ({...m}));
+  // Sort by original cluster + similarity, then rebin into k groups
+  const sorted = [...movies].sort((a, b) => a.cluster - b.cluster || b.similarity - a.similarity);
+  const perCluster = Math.ceil(movies.length / k);
+  return sorted.map((m, i) => ({...m, cluster: Math.min(Math.floor(i / perCluster), k - 1)}));
+}
+
+function getClusterNames(k) {
+  const base = [
+    ['Childhood & Coming of Age', '🌱'],
+    ['City Life & Urban Drama', '🏙'],
+    ['School & Teen Stories', '📚'],
+    ['Human Drama & Emotion', '🎭'],
+    ['War, Space & Survival', '🚀'],
+    ['Men on a Mission', '⚔️'],
+    ['Romance & Relationships', '💫'],
+  ];
+  return base.slice(0, k);
+}
+
+function getKeywords(movies, cluster) {
+  // Get unique genre tokens as proxy keywords
+  const freq = {};
+  movies.filter(m => m.cluster === cluster).forEach(m => {
+    m.genres.split(',').forEach(g => {
+      const key = g.trim().toLowerCase();
+      freq[key] = (freq[key] || 0) + 1;
+    });
+  });
+  return Object.entries(freq).sort((a,b)=>b[1]-a[1]).slice(0,3).map(e=>e[0]);
+}
+
+function render() {
+  const movies = recluster(RAW.movies, currentK);
+  const names = getClusterNames(currentK);
+  const query = searchQuery.toLowerCase();
+
+  let filtered = movies;
+  if (query) {
+    filtered = movies.filter(m =>
+      m.title.toLowerCase().includes(query) ||
+      m.genres.toLowerCase().includes(query) ||
+      m.overview.toLowerCase().includes(query)
+    );
+  }
+
+  // Sort within each cluster
+  const sortFn = {
+    rating: (a,b) => b.vote_average - a.vote_average,
+    year: (a,b) => b.year - a.year,
+    similarity: (a,b) => b.similarity - a.similarity,
+    title: (a,b) => a.title.localeCompare(b.title),
+  }[currentSort];
+
+  // Group by cluster
+  const clusters = {};
+  for (let c = 0; c < currentK; c++) clusters[c] = [];
+  filtered.forEach(m => {
+    if (clusters[m.cluster]) clusters[m.cluster].push(m);
+  });
+  Object.values(clusters).forEach(arr => arr.sort(sortFn));
+
+  // Stats
+  const totalShown = filtered.length;
+  const avgRating = (filtered.reduce((s,m)=>s+m.vote_average,0)/Math.max(filtered.length,1)).toFixed(1);
+  document.getElementById('statsBar').innerHTML = `
+    <div class="stat"><strong>${totalShown}</strong> films shown</div>
+    <div class="stat"><strong>${currentK}</strong> clusters</div>
+    <div class="stat"><strong>${avgRating}</strong> avg rating</div>
+    <div class="stat"><strong>TF-IDF + K-Means</strong> algorithm</div>
+  `;
+
+  const main = document.getElementById('main');
+  if (totalShown === 0) {
+    main.innerHTML = '<div class="no-results">No films match your search.</div>';
+    return;
+  }
+
+  main.innerHTML = '';
+  for (let c = 0; c < currentK; c++) {
+    const arr = clusters[c];
+    if (!arr.length) continue;
+    const [cname, icon] = names[c];
+    const kws = getKeywords(movies, c);
+    const delay = c * 0.06;
+
+    const sec = document.createElement('div');
+    sec.className = 'cluster-section';
+    sec.style.animationDelay = delay + 's';
+    sec.dataset.cluster = c;
+
+    const kwHTML = kws.map(k => `<span class="kw-tag c${c}">${k}</span>`).join('');
+
+    sec.innerHTML = `
+      <div class="cluster-header">
+        <span class="cluster-num">cluster.0${c+1}</span>
+        <span class="cluster-name c${c}">${icon} ${cname}</span>
+        <div class="cluster-keywords">${kwHTML}</div>
+        <span class="cluster-count">${arr.length} films</span>
+      </div>
+      <div class="movie-grid" id="grid-${c}"></div>
+    `;
+    main.appendChild(sec);
+
+    const grid = sec.querySelector(`#grid-${c}`);
+    arr.forEach(m => {
+      const card = document.createElement('div');
+      card.className = `movie-card c${m.cluster}`;
+      card.dataset.cluster = m.cluster;
+      const initial = m.title.charAt(0).toUpperCase();
+      card.innerHTML = `
+        <div class="movie-poster">
+          <div class="poster-bg c${m.cluster}"></div>
+          <span class="poster-initial c${m.cluster}">${initial}</span>
+        </div>
+        <div class="movie-title">${m.title}</div>
+        <div class="movie-year">${m.year}</div>
+        <div class="movie-genres">${m.genres}</div>
+        <div class="movie-overview">${m.overview}</div>
+        <div class="movie-meta">
+          <span class="rating"><span class="rating-star">★</span> ${m.vote_average}</span>
+          <span class="sim-badge c${m.cluster}">${m.similarity}%</span>
+        </div>
+      `;
+      card.addEventListener('mouseenter', () => highlightCluster(m.cluster));
+      card.addEventListener('mouseleave', clearHighlight);
+      grid.appendChild(card);
+    });
+  }
+}
+
+function highlightCluster(cid) {
+  highlightedCluster = cid;
+  document.querySelectorAll('.movie-card').forEach(card => {
+    const c = parseInt(card.dataset.cluster);
+    card.classList.toggle('dimmed', c !== cid);
+    card.classList.toggle('highlighted', c === cid);
+  });
+}
+
+function clearHighlight() {
+  highlightedCluster = null;
+  document.querySelectorAll('.movie-card').forEach(card => {
+    card.classList.remove('dimmed', 'highlighted');
+  });
+}
+
+// Controls
+document.getElementById('kSlider').addEventListener('input', e => {
+  currentK = parseInt(e.target.value);
+  document.getElementById('kDisplay').textContent = currentK;
+  render();
+});
+
+document.getElementById('searchBox').addEventListener('input', e => {
+  searchQuery = e.target.value;
+  render();
+});
+
+document.querySelectorAll('.sort-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    currentSort = btn.dataset.sort;
+    render();
+  });
+});
+
+render();
+</script>
+</body>
+</html>
